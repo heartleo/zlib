@@ -99,7 +99,8 @@ func checkAvailableDomains(ctx context.Context, candidates []string, proxy strin
 func availableDomains(results []zlib.DomainCheck) []zlib.DomainCheck {
 	available := make([]zlib.DomainCheck, 0, len(results))
 	for _, result := range results {
-		if result.Status != zlib.DomainStatusHealthy {
+		// Healthy by status is not enough: a host can answer 200 with "{}".
+		if result.Status != zlib.DomainStatusHealthy || !result.ZLibEAPI {
 			continue
 		}
 		finalURL, err := url.Parse(result.FinalURL)

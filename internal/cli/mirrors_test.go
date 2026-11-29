@@ -40,7 +40,7 @@ func stubVerifyMirror(t *testing.T, err error) *[]string {
 	previous := verifyMirror
 	verifyMirror = func(_ context.Context, raw string, _ zlib.DomainProbeOptions) (zlib.DomainCheck, error) {
 		calls = append(calls, raw)
-		return zlib.DomainCheck{Domain: raw, Status: zlib.DomainStatusHealthy, FinalURL: raw + "/eapi/info/domains"}, err
+		return zlib.DomainCheck{Domain: raw, Status: zlib.DomainStatusHealthy, FinalURL: raw + "/eapi/info/domains", ZLibEAPI: true}, err
 	}
 	t.Cleanup(func() { verifyMirror = previous })
 	return &calls

@@ -167,8 +167,8 @@ func TestProbeRecognizesZLibraryDomainsInfo(t *testing.T) {
 			}))
 			defer server.Close()
 			check := ProbeDomainWithOptions(context.Background(), server.URL, DomainProbeOptions{Path: eapiDomainsInfoPath})
-			if check.Status != DomainStatusHealthy || check.zlibEAPI != tt.want {
-				t.Fatalf("status %s, zlibEAPI %v; want healthy, %v", check.Status, check.zlibEAPI, tt.want)
+			if check.Status != DomainStatusHealthy || check.ZLibEAPI != tt.want {
+				t.Fatalf("status %s, ZLibEAPI %v; want healthy, %v", check.Status, check.ZLibEAPI, tt.want)
 			}
 		})
 	}
@@ -176,7 +176,7 @@ func TestProbeRecognizesZLibraryDomainsInfo(t *testing.T) {
 
 func TestMirrorProbeError(t *testing.T) {
 	const origin = "https://mirror.example"
-	ok := DomainCheck{Domain: origin, Status: DomainStatusHealthy, FinalURL: origin + eapiDomainsInfoPath, zlibEAPI: true}
+	ok := DomainCheck{Domain: origin, Status: DomainStatusHealthy, FinalURL: origin + eapiDomainsInfoPath, ZLibEAPI: true}
 	if err := mirrorProbeError(origin, ok); err != nil {
 		t.Fatalf("a verified mirror was rejected: %v", err)
 	}
@@ -186,8 +186,8 @@ func TestMirrorProbeError(t *testing.T) {
 	}{
 		"blocked":      {DomainCheck{Status: DomainStatusDiamWallBlocked, Detail: "DiamWall anti-bot response"}, "diamwall_blocked"},
 		"unreachable":  {DomainCheck{Status: DomainStatusNetworkError, Detail: "no such host"}, "no such host"},
-		"redirected":   {DomainCheck{Status: DomainStatusHealthy, FinalURL: "https://z-lib.gd" + eapiDomainsInfoPath, zlibEAPI: true}, "redirects to https://z-lib.gd"},
-		"to http":      {DomainCheck{Status: DomainStatusHealthy, FinalURL: "http://mirror.example" + eapiDomainsInfoPath, zlibEAPI: true}, "redirects to http://"},
+		"redirected":   {DomainCheck{Status: DomainStatusHealthy, FinalURL: "https://z-lib.gd" + eapiDomainsInfoPath, ZLibEAPI: true}, "redirects to https://z-lib.gd"},
+		"to http":      {DomainCheck{Status: DomainStatusHealthy, FinalURL: "http://mirror.example" + eapiDomainsInfoPath, ZLibEAPI: true}, "redirects to http://"},
 		"not zlibrary": {DomainCheck{Status: DomainStatusHealthy, FinalURL: origin + eapiDomainsInfoPath}, "not with the Z-Library EAPI"},
 	} {
 		err := mirrorProbeError(origin, tt.check)

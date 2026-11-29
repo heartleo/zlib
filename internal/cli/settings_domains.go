@@ -66,7 +66,7 @@ func isUserMirror(origin string) bool {
 // usableOrigin is the trusted origin a check ended on, which is what gets
 // saved: a redirector is usable through its trusted target.
 func usableOrigin(check zlib.DomainCheck) (string, bool) {
-	if check.Status != zlib.DomainStatusHealthy {
+	if check.Status != zlib.DomainStatusHealthy || !check.ZLibEAPI {
 		return "", false
 	}
 	final, err := url.Parse(check.FinalURL)

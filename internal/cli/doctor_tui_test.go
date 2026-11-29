@@ -17,7 +17,7 @@ import (
 func doctorAvailable(domain string) zlib.DomainCheck {
 	return zlib.DomainCheck{
 		Domain: domain, Status: zlib.DomainStatusHealthy,
-		FinalURL: domain + "/eapi/info/domains",
+		FinalURL: domain + "/eapi/info/domains", ZLibEAPI: true,
 	}
 }
 

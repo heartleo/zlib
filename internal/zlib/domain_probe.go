@@ -41,9 +41,12 @@ type DomainCheck struct {
 	HTTPStatus int          `json:"http_status,omitempty"`
 	FinalURL   string       `json:"final_url,omitempty"`
 	Detail     string       `json:"detail,omitempty"`
-	// zlibEAPI records that a /eapi/info/domains probe got Z-Library's own
-	// {"success":1,"domains":[...]} answer, not just any JSON.
-	zlibEAPI bool
+	// ZLibEAPI records that a /eapi/info/domains probe got Z-Library's own
+	// {"success":1,"domains":[...]} answer, not just any JSON. A host can answer
+	// 200 with "{}" or an error envelope and still be Healthy by status, so
+	// anything that recommends a domain must check this too. It is not part of
+	// the JSON output.
+	ZLibEAPI bool `json:"-"`
 }
 
 // eapiDomainsInfoPath answers without a login on every Z-Library EAPI host.
@@ -221,7 +224,7 @@ func ProbeDomainWithOptions(ctx context.Context, domain string, opts DomainProbe
 					Success int               `json:"success"`
 					Domains []json.RawMessage `json:"domains"`
 				}
-				result.zlibEAPI = json.Unmarshal(body, &info) == nil && info.Success == 1 && info.Domains != nil
+				result.ZLibEAPI = json.Unmarshal(body, &info) == nil && info.Success == 1 && info.Domains != nil
 			}
 			result.Status = DomainStatusHealthy
 			return result
