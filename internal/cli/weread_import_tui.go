@@ -49,6 +49,10 @@ type wereadImportModel struct {
 	// however many times Init runs. A second upload would spend another
 	// import.
 	started *atomic.Bool
+	// reached is the import's own latest stage, kept by the worker. The page's
+	// stage comes through a channel that drops updates it is behind on, so it can
+	// trail; this one cannot.
+	reached *atomic.Int32
 }
 
 func newWeReadImportModel(path string, c *weread.Client) wereadImportModel {
@@ -75,6 +79,7 @@ func newWeReadImportModel(path string, c *weread.Client) wereadImportModel {
 		ctx:      ctx,
 		cancel:   cancel,
 		started:  new(atomic.Bool),
+		reached:  new(atomic.Int32),
 	}
 }
 
@@ -82,11 +87,12 @@ func newWeReadImportModel(path string, c *weread.Client) wereadImportModel {
 // initializes the current page when it starts, so Init can run more than once;
 // only the first call starts the import.
 func (m wereadImportModel) Init() tea.Cmd {
-	ch, ctx, c, path := m.ch, m.ctx, m.client, m.path
+	ch, ctx, c, path, reached := m.ch, m.ctx, m.client, m.path, m.reached
 	if m.started.CompareAndSwap(false, true) {
 		go func() {
 			defer close(ch)
 			result, err := c.ImportBook(ctx, path, func(p weread.ImportProgress) {
+				reached.Store(int32(p.Stage))
 				// Drop updates the page has not caught up with; the next one
 				// carries the whole state.
 				select {
@@ -167,7 +173,7 @@ func (m wereadImportModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if s == "ctrl+c" {
 				// Stop waiting for WeRead to confirm the cancellation.
 				m.err = errCancelled
-				if m.stage == weread.StageProcess {
+				if m.stage == weread.StageProcess || weread.ImportStage(m.reached.Load()) == weread.StageProcess {
 					m.err = fmt.Errorf("stopped waiting: %w", weread.ErrImportUnconfirmed)
 				}
 				return m, tea.Quit

@@ -52,6 +52,7 @@ func TestSavedWeReadLoginIgnoresKeysAndErrors(t *testing.T) {
 		"error": errMsg{errors.New("boom")},
 	} {
 		t.Run(name, func(t *testing.T) {
+			isolateConfigHome(t) // the page saves the login it is given
 			m := newWeReadLoginModel(nil)
 			defer m.cancel()
 			next, _ := m.Update(wereadLoggedInMsg{creds: creds})

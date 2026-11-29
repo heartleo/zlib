@@ -386,9 +386,23 @@ func runWeReadLoginPlain(ctx context.Context, out, status io.Writer) error {
 	return nil
 }
 
-// finishWeReadLogin waits for the QR confirmation, exchanges the code and
-// saves the credentials.
+// finishWeReadLogin confirms the login and saves the credentials. A page that
+// can be cancelled does not use it: it confirms with confirmWeReadLogin and
+// saves itself, so that cancelling and saving cannot overlap.
 func finishWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, onScanned func()) (weread.Credentials, error) {
+	creds, err := confirmWeReadLogin(ctx, c, qr, onScanned)
+	if err != nil {
+		return weread.Credentials{}, err
+	}
+	if err := config.SaveWeRead(creds); err != nil {
+		return weread.Credentials{}, fmt.Errorf("save WeRead login: %w", err)
+	}
+	return creds, nil
+}
+
+// confirmWeReadLogin waits for the QR confirmation and exchanges the code. It
+// saves nothing.
+func confirmWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, onScanned func()) (weread.Credentials, error) {
 	code, err := c.WaitForConfirmation(ctx, qr.UUID, onScanned)
 	if err != nil {
 		return weread.Credentials{}, err
@@ -398,11 +412,12 @@ func finishWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, 
 	}
 	// The nickname is only for display; a login without it still works.
 	_, _ = c.UpdateName(ctx)
-	creds := c.Credentials()
-	if err := config.SaveWeRead(creds); err != nil {
-		return weread.Credentials{}, fmt.Errorf("save WeRead login: %w", err)
+	// Esc cancels ctx and the page then reports the login as cancelled, so a
+	// login that finishes after that must not be saved behind its back.
+	if err := ctx.Err(); err != nil {
+		return weread.Credentials{}, err
 	}
-	return creds, nil
+	return c.Credentials(), nil
 }
 
 // wereadAccountLabel names a WeRead login on one line: "Nickname (ID)", or

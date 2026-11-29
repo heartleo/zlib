@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/weread"
 	"rsc.io/qr"
 )
@@ -81,7 +82,8 @@ func runWeReadLogin(ctx context.Context, c *weread.Client, ch chan<- tea.Msg) {
 		if code, err = encodeQR(qrCode.URL); err == nil {
 			emit(wereadQRMsg{code})
 			var creds weread.Credentials
-			creds, err = finishWeReadLogin(ctx, c, qrCode, func() { emit(wereadScannedMsg{}) })
+			// The page saves the login, so that Esc and saving cannot overlap.
+			creds, err = confirmWeReadLogin(ctx, c, qrCode, func() { emit(wereadScannedMsg{}) })
 			if err == nil {
 				emit(wereadLoggedInMsg{creds})
 				return
@@ -112,6 +114,16 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scanned = true
 		return m, waitForMsg(m.ch)
 	case wereadLoggedInMsg:
+		// Esc and this message reach the page one after the other, and the
+		// first one wins. After Esc the page reports a cancel, so the login is
+		// dropped, never saved behind the cancel.
+		if m.finished() {
+			return m, nil
+		}
+		if err := config.SaveWeRead(msg.creds); err != nil {
+			m.err = fmt.Errorf("save WeRead login: %w", err)
+			return m, tea.Quit
+		}
 		m.creds = msg.creds
 		return m, tea.Quit
 	case errMsg:

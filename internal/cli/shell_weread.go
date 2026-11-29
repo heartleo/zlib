@@ -116,6 +116,11 @@ func (m *shellModel) wereadLoginDone(page wereadLoginModel) tea.Cmd {
 
 func (m *shellModel) wereadImportDone(page wereadImportModel) tea.Cmd {
 	m.wereadPath = ""
+	if page.err == nil {
+		// An expired login shown earlier ended in a new sign-in and this
+		// import, so the command succeeded.
+		m.commandErr = nil
+	}
 	switch {
 	case errors.Is(page.err, errCancelled):
 		if m.deliveryReturn != nil {
