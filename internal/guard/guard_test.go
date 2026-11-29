@@ -442,3 +442,59 @@ func (m shellModel) b() bool { return m.kind == "info" }`); len(got) != 0 {
 		t.Fatalf("a kind set by assignment was reported: %v", got)
 	}
 }
+
+// savedConfigReadWithoutItsError reports each call that reads config.json and
+// throws the error away. The caller then rewrites the file from a zero Config,
+// which erased the trusted mirrors and the remembered email whenever the file
+// was unreadable. config.UpdateConfig reads, changes and writes in one place
+// and refuses to overwrite a file it could not read.
+func savedConfigReadWithoutItsError(fset *token.FileSet, f *ast.File) []string {
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) != 2 {
+			return true
+		}
+		call, ok := assign.Rhs[0].(*ast.CallExpr)
+		if !ok || !isSelector(call.Fun, "config", "LoadConfig") {
+			return true
+		}
+		if id, ok := assign.Lhs[1].(*ast.Ident); ok && id.Name == "_" {
+			out = append(out, fmt.Sprintf("%s: config.LoadConfig's error is discarded, so a rewrite starts from an empty Config and erases the rest of config.json. Change the file with config.UpdateConfig, or handle the error and let only os.ErrNotExist start empty", fset.Position(assign.Pos())))
+		}
+		return true
+	})
+	return out
+}
+
+func TestSavedConfigIsNeverReadWithoutItsError(t *testing.T) {
+	fset := token.NewFileSet()
+	for path := range goFiles(t) {
+		f, err := parser.ParseFile(fset, filepath.Join("..", path), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range savedConfigReadWithoutItsError(fset, f) {
+			t.Error(msg)
+		}
+	}
+}
+
+func TestSavedConfigCheckerCatchesTheOriginalMistake(t *testing.T) {
+	check := func(src string) []string {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "x.go", "package p\n"+src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return savedConfigReadWithoutItsError(fset, f)
+	}
+	bad := `func f() { cfg, _ := config.LoadConfig(); cfg.Theme = "x"; config.SaveConfig(cfg) }`
+	if got := check(bad); len(got) != 1 {
+		t.Fatalf("the discarded error was not reported: %v", got)
+	}
+	good := `func f() error { cfg, err := config.LoadConfig(); if err != nil { return err }; _ = cfg; return nil }`
+	if got := check(good); len(got) != 0 {
+		t.Fatalf("a handled error was reported: %v", got)
+	}
+}
