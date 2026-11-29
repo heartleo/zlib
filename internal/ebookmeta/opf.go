@@ -52,6 +52,9 @@ func parseOPF(data []byte) (*opfDoc, error) {
 	if err != nil {
 		return nil, err
 	}
+	if data, err = openEmptyElements(data, func(path string) bool { return path == "package/metadata" }); err != nil {
+		return nil, err
+	}
 	d := &opfDoc{data: data, version: 2, manifestEnd: -1, ids: map[string]bool{}}
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	dec.Entity = xml.HTMLEntity

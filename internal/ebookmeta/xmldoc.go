@@ -27,6 +27,44 @@ type xdoc struct {
 	bindings map[string]string // namespace URI -> prefix declared on the root
 }
 
+// openEmptyElements rewrites each self-closing element whose path open accepts
+// as a start and end tag pair. New children are inserted just after the start
+// tag; for <metadata/> that offset is past the "/>", so they landed outside the
+// element and were silently ignored. data must already be UTF-8. A document
+// that does not parse is returned unchanged, for the caller's own parse to
+// report.
+func openEmptyElements(data []byte, open func(path string) bool) ([]byte, error) {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec.Entity = xml.HTMLEntity
+	dec.CharsetReader = charsetReader
+	var names []string
+	var edits []edit
+	for {
+		off := dec.InputOffset()
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			names = append(names, t.Name.Local)
+			end := dec.InputOffset()
+			if !open(strings.Join(names, "/")) || end < 2 || data[end-2] != '/' || data[end-1] != '>' {
+				continue
+			}
+			rest := data[off+1:]
+			name := rest[:bytes.IndexAny(rest, " \t\r\n/>")]
+			edits = append(edits, edit{start: end - 2, end: end, text: "></" + string(name) + ">"})
+		case xml.EndElement:
+			names = names[:len(names)-1]
+		}
+	}
+	if len(edits) == 0 {
+		return data, nil
+	}
+	return applyEdits(data, edits)
+}
+
 // indexXML records every element for which record(path) is true, keeping
 // descendant text only where keepText(path) is true.
 func indexXML(data []byte, record, keepText func(path string) bool) (*xdoc, error) {
