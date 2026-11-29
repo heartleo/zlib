@@ -220,3 +220,28 @@ func TestConfigSaversKeepUserMirrors(t *testing.T) {
 		t.Errorf("after saving the login email, mirrors = %v, want %v", savedMirrors(t), want)
 	}
 }
+
+// --json means no prompts: scripts and agents read the document and nothing
+// else. On a terminal, `mirrors add --json` used to stop and ask, which hangs a
+// program driving a pseudo-terminal. It now asks for --yes, as off a terminal.
+func TestMirrorsAddJSONNeverPromptsEvenOnATerminal(t *testing.T) {
+	isolateMirrors(t)
+	stubVerifyMirror(t, nil)
+	prev := mirrorPromptsAvailable
+	mirrorPromptsAvailable = func() bool { return true }
+	t.Cleanup(func() { mirrorPromptsAvailable = prev })
+	var out, status bytes.Buffer
+	answers := strings.NewReader("y\n")
+
+	err := addMirrorCommand(t.Context(), "mirror.example", "", false, true, answers, &out, &status)
+
+	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("err = %v (exit %d), want a usage error naming --yes", err, exitCode(err))
+	}
+	if answers.Len() != 2 || strings.Contains(status.String(), "Trust") {
+		t.Errorf("a prompt was shown or read: status %q, %d input bytes left", status.String(), answers.Len())
+	}
+	if len(savedMirrors(t)) != 0 {
+		t.Error("mirror saved without confirmation")
+	}
+}

@@ -188,6 +188,10 @@ func printMirrors(out io.Writer, jsonOut bool) error {
 	return nil
 }
 
+// mirrorPromptsAvailable reports whether a confirmation can be asked. A
+// variable so a test can stand in for a terminal.
+var mirrorPromptsAvailable = isInteractive
+
 func addMirrorCommand(ctx context.Context, raw, proxyFlag string, yes, jsonOut bool, in io.Reader, out, status io.Writer) error {
 	origin, err := zlib.ParseMirrorOrigin(raw)
 	if err != nil {
@@ -214,7 +218,8 @@ func addMirrorCommand(ctx context.Context, raw, proxyFlag string, yes, jsonOut b
 		return err
 	}
 	if !yes {
-		if !isInteractive() {
+		// --json is for programs: it never stops to ask, on a terminal or off.
+		if jsonOut || !mirrorPromptsAvailable() {
 			return &usageError{fmt.Errorf("%s Review %s, then rerun with --yes to trust it", mirrorTrustWarning(origin), origin)}
 		}
 		ok, err := confirmMirrorTrust(in, status, origin)
