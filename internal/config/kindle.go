@@ -2,7 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"os"
 
 	"github.com/heartleo/zlib/internal/zlib"
 )
@@ -21,7 +20,7 @@ func LoadKindleConfig() (zlib.KindleConfig, error) {
 }
 
 func LoadKindleConfigFrom(path string) (zlib.KindleConfig, error) {
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if err != nil {
 		return zlib.KindleConfig{}, err
 	}

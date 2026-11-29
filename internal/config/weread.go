@@ -21,7 +21,7 @@ func LoadWeRead() (weread.Credentials, error) {
 	if err != nil {
 		return weread.Credentials{}, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return weread.Credentials{}, weread.ErrNotLoggedIn
 	}

@@ -21,7 +21,7 @@ func LoadSession() (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if err != nil {
 		return Session{}, err
 	}
