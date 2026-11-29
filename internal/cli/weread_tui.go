@@ -115,6 +115,12 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.creds = msg.creds
 		return m, tea.Quit
 	case errMsg:
+		// The login is saved once creds are valid, so a late error or a key
+		// pressed before the program quits must not report it as failed or
+		// cancelled.
+		if m.finished() {
+			return m, nil
+		}
 		switch {
 		case errors.Is(msg.err, weread.ErrQRExpired):
 			m.retry = "The QR code expired."
@@ -129,6 +135,9 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Quit
 	case tea.KeyPressMsg:
+		if m.finished() {
+			return m, nil
+		}
 		switch msg.String() {
 		case "esc", "ctrl+c", "q":
 			m.cancel()

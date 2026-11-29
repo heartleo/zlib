@@ -292,6 +292,13 @@ const (
 	stateCancelled
 )
 
+// inFlight reports whether the download can still fail or be cancelled.
+// Cancelled and Complete are final; see downloadRule in
+// download_state_test.go for what each event does in each state.
+func (m downloadModel) inFlight() bool {
+	return m.state == stateFetching || m.state == stateDownloading
+}
+
 type downloadModel struct {
 	width, height  int
 	id             string
@@ -408,10 +415,18 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case errMsg:
+		// Cancelling stops the transfer, which reports its own error. That
+		// error is not a failure, and a saved file is not undone by one.
+		if !m.inFlight() {
+			return m, nil
+		}
 		m.err = msg.err
 		return m, tea.Quit
 
 	case fetchDoneMsg:
+		if m.state != stateFetching {
+			return m, nil
+		}
 		m.state = stateDownloading
 		m.book = msg.book
 		m.bookName = msg.book.Name
@@ -481,7 +496,7 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.completeOffset = min(max(0, m.completeOffset), m.maxCompleteOffset())
 			return m, nil
 		}
-		if msg.String() == "ctrl+c" || msg.String() == "esc" {
+		if (msg.String() == "ctrl+c" || msg.String() == "esc") && m.state != stateComplete {
 			if m.cancel != nil {
 				m.cancel()
 			}

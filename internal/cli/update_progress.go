@@ -140,7 +140,9 @@ func (m updateProgressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 	case tea.KeyPressMsg:
-		if msg.String() == "ctrl+c" && !m.cancelled {
+		// Once the update has finished, ctrl+c has nothing left to stop. It
+		// must not turn a finished result into a cancelled one.
+		if msg.String() == "ctrl+c" && !m.cancelled && !m.done {
 			m.cancelled = true
 			m.activity = "Cancelling"
 			m.cancel()

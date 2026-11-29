@@ -391,6 +391,19 @@ func (m *settingsModel) back() {
 	}
 }
 
+// stopTest ends the running proxy test and stays on the page. The busy view
+// shows only a spinner, so Esc there must not open the discard dialog, which
+// would be invisible while it still took the next keys.
+func (m *settingsModel) stopTest() {
+	if m.cancel != nil {
+		m.cancel()
+		m.cancel = nil
+	}
+	m.generation++
+	m.busy = false
+	m.message = "Test stopped"
+}
+
 func (m *settingsModel) probe(proxy string, page string) tea.Cmd {
 	if m.cancel != nil {
 		m.cancel()
@@ -669,6 +682,10 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 			if m.page == "edit" && m.input.Value() != m.original {
+				if m.busy {
+					m.stopTest()
+					return m, nil
+				}
 				m.discard = true
 				m.discardFocused = false
 				return m, nil
@@ -974,7 +991,11 @@ func (m settingsModel) View() tea.View {
 	}
 	titles := map[string]string{"home": "Settings", "network": "Settings / Network", "download": "Settings / Downloads", "search": "Settings / Search", "kindle": "Settings / Kindle", "weread": "Settings / WeRead", "metadata": "Settings / Metadata", "weread-account": "Settings / WeRead account", "browse": "Settings / Choose directory", "edit": "Settings / Edit"}
 	if m.busy {
-		return screenView(w, h, titles[m.page], "", m.spinner.View(), "", uiKey("esc", "back"))
+		action := "back"
+		if m.page == "edit" && m.input.Value() != m.original {
+			action = "stop"
+		}
+		return screenView(w, h, titles[m.page], "", m.spinner.View(), "", uiKey("esc", action))
 	}
 	subtitle := ""
 	status := m.message

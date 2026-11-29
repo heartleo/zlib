@@ -139,6 +139,10 @@ func (m wereadImportModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.result, m.done = msg.result, true
 		return m, tea.Quit
 	case errMsg:
+		// A finished import is not undone by a late error.
+		if m.done {
+			return m, nil
+		}
 		m.err = msg.err
 		switch {
 		case m.err == nil:
@@ -148,6 +152,12 @@ func (m wereadImportModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Quit
 	case tea.KeyPressMsg:
+		// The import already succeeded, even if it was being cancelled, so a
+		// key pressed before the program quits must not report it as
+		// cancelled or unconfirmed.
+		if m.done {
+			return m, nil
+		}
 		if s := msg.String(); s == "esc" || s == "ctrl+c" {
 			if !m.cancelling {
 				m.cancelling = true
