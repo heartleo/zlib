@@ -613,7 +613,9 @@ func (m metaPageModel) coverBlock(state coverState) []string {
 func (m metaPageModel) coverNeededCmd() tea.Cmd {
 	switch m.stage {
 	case metaCandidates:
-		if m.compareFits() && m.cursor < len(m.res.Candidates) {
+		// The panels draw the covers when they fit, and a side cover otherwise;
+		// matchCoverCmd itself declines when no cover can be drawn.
+		if m.cursor < len(m.res.Candidates) {
 			return m.matchCoverCmd(m.res.Candidates[m.cursor].CoverURL)
 		}
 	case metaFields:

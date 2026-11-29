@@ -100,7 +100,7 @@ type metaPageModel struct {
 	plan     []metasource.Change
 	hidden   []string // fields the format cannot store
 	selected []bool
-	focus    int // plan index, len(plan) = Apply, len(plan)+1 = Back
+	focus    int // row of benchRows(), clamped where the key is handled
 	message  string
 
 	// editor is the text entry open over the fields (editing a proposed
@@ -130,8 +130,12 @@ type metaPageModel struct {
 	// blink is the editor's first cursor command, for a page that opens on it.
 	blink tea.Cmd
 
-	// prev is the page before a repeat search, which Esc during that search
-	// returns to. It is nil on the first search and once an answer arrives.
+	// prev is the pages Esc steps back through, the nearest in prev and each
+	// one's outer behind it: the page a running search began from, the results
+	// a prepare page was opened from, the prepare page the workbench was opened
+	// from. It is nil on a page nothing leads back to, and once an answer
+	// arrives. TestMetaBackNavigationFollowsTheModelForEverySequence states
+	// the rules.
 	prev *metaSnapshot
 
 	gen int
@@ -365,6 +369,7 @@ func (m metaPageModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 	case metaFailed:
+		m.message = "" // a notice such as a rename lasts until the next key
 		switch k {
 		case "esc":
 			return m.backToPrepare()
@@ -381,6 +386,7 @@ func (m metaPageModel) key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.search()
 		}
 	case metaCandidates:
+		m.message = ""
 		switch k {
 		case "esc":
 			return m.backToPrepare()
@@ -519,7 +525,7 @@ func (m metaPageModel) View() tea.View {
 	case metaLooking:
 		return screenView(m.width, m.height, "Fix metadata", subtitle, m.lookingBody(), "", uiKey("esc", "cancel"))
 	case metaFailed:
-		return screenView(m.width, m.height, "Fix metadata", subtitle, m.failedBody(), "",
+		return screenView(m.width, m.height, "Fix metadata", subtitle, m.failedBody(), m.message,
 			m.keysFor(withHelpKey(
 				[][2]string{{"e", "edit search"}, {"s", "sources"}, {"n", "rename"}, {"r", "retry"}, {"?", "keys"}, {"esc", "back"}},
 				[][2]string{{"e", "edit search"}, {"s", "sources"}, {"n", "rename"}, {"r", "retry"}, {"esc", "back"}},
@@ -527,7 +533,7 @@ func (m metaPageModel) View() tea.View {
 				[][2]string{{"e", ""}, {"s", ""}, {"n", "rename"}, {"r", ""}, {"esc", ""}},
 				[][2]string{{"e", ""}, {"s", ""}, {"n", ""}, {"r", ""}, {"esc", ""}})...)...)
 	case metaCandidates:
-		return screenView(m.width, m.height, "Fix metadata", subtitle, m.sideNarrow().candidatesBody(), m.sourceNote(),
+		return screenView(m.width, m.height, "Fix metadata", subtitle, m.sideNarrow().candidatesBody(), m.noticeOr(m.sourceNote()),
 			m.keysFor(withHelpKey(
 				[][2]string{{"↑/↓", "choose"}, {"enter", "review fields"}, {"e", "edit search"}, {"s", "sources"}, {"n", "rename"}, {"?", "keys"}, {"esc", "back"}},
 				[][2]string{{"↑/↓", "choose"}, {"enter", "review fields"}, {"e", "edit search"}, {"s", "sources"}, {"n", "rename"}, {"esc", "back"}},
@@ -649,6 +655,15 @@ func (m metaPageModel) failedBody() string {
 }
 
 // sourceNote tells which sources failed while others answered.
+// noticeOr is the one-off notice when there is one, such as a finished rename,
+// and the standing note otherwise.
+func (m metaPageModel) noticeOr(note string) string {
+	if m.message != "" {
+		return m.message
+	}
+	return note
+}
+
 func (m metaPageModel) sourceNote() string {
 	var parts []string
 	for _, e := range m.res.Errors {
