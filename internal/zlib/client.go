@@ -25,6 +25,9 @@ type Client struct {
 	domain     string
 	// coverCacheDir holds validated cover bytes; empty disables the disk cache.
 	coverCacheDir string
+	// coverRT is the transport covers use, built on first use from httpClient's.
+	coverRT     http.RoundTripper
+	coverRTOnce sync.Once
 	// cookiesMu guards cookies shared by concurrent book-detail requests.
 	cookiesMu sync.RWMutex
 	cookies   map[string]string

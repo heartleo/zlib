@@ -11,7 +11,9 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,7 +34,7 @@ func (c *Client) FetchCover(ctx context.Context, raw string) (image.Image, error
 		return nil, fmt.Errorf("invalid cover URL")
 	}
 	validate := func(u *url.URL) error {
-		if u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Port() != "" {
+		if u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Port() != "" || isLocalHost(u.Hostname()) {
 			return fmt.Errorf("invalid cover URL")
 		}
 		return nil
@@ -43,7 +45,7 @@ func (c *Client) FetchCover(ctx context.Context, raw string) (image.Image, error
 	if img := c.readCoverCache(u.String()); img != nil {
 		return img, nil
 	}
-	client := &http.Client{Transport: c.httpClient.Transport, Timeout: 6 * time.Second,
+	client := &http.Client{Transport: c.coverTransport(), Timeout: 6 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("too many cover redirects")
@@ -74,6 +76,107 @@ func (c *Client) FetchCover(ctx context.Context, raw string) (image.Image, error
 	}
 	c.writeCoverCache(u.String(), data)
 	return img, nil
+}
+
+// isLocalHost reports a host that names the user's own machine or network: an
+// IP literal in a loopback, private, link-local or unspecified range (cloud
+// metadata services live at 169.254.169.254), or a name that is local by
+// convention. A cover URL comes from a mirror's reply, so without this a
+// hostile mirror could make the client send requests to local services.
+//
+// It checks what the URL says. What a name resolves to is checked where the
+// connection is made, by guardedCoverDial.
+func isLocalHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return isLocalAddr(addr)
+	}
+	switch host {
+	case "localhost":
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".internal", ".lan", ".home.arpa"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isLocalAddr(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsMulticast() || addr.IsUnspecified()
+}
+
+// lookupCoverHost resolves a cover host. A variable so a test can say what a
+// hostile name resolves to.
+var lookupCoverHost = func(ctx context.Context, host string) ([]netip.Addr, error) {
+	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+}
+
+// guardedCoverDial connects to a cover host directly. It resolves the name,
+// refuses addresses on the user's own machine or network, and dials the very
+// address it checked, so the answer cannot change between the check and the
+// connection (DNS rebinding).
+func guardedCoverDial(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := lookupCoverHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	var dialer net.Dialer
+	var lastErr error
+	for _, a := range addrs {
+		if isLocalAddr(a) {
+			continue
+		}
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("cover host resolves to a local address")
+	}
+	return nil, lastErr
+}
+
+// coverTransport is the client's transport with a guard on direct connections.
+// A request that goes through a proxy is left to it: the proxy resolves the
+// name, and it is routinely on 127.0.0.1, so guarding that dial would break it.
+// Any other transport, such as a test's, is used as it is.
+func (c *Client) coverTransport() http.RoundTripper {
+	c.coverRTOnce.Do(func() {
+		c.coverRT = c.httpClient.Transport
+		base, ok := c.httpClient.Transport.(*http.Transport)
+		if c.httpClient.Transport == nil {
+			base, ok = http.DefaultTransport.(*http.Transport)
+		}
+		if !ok || base == nil {
+			return
+		}
+		direct := base.Clone()
+		direct.Proxy = nil
+		direct.DialContext = guardedCoverDial
+		c.coverRT = coverRoundTripper{base: base, direct: direct}
+	})
+	return c.coverRT
+}
+
+type coverRoundTripper struct{ base, direct *http.Transport }
+
+func (t coverRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.base.Proxy != nil {
+		if proxy, err := t.base.Proxy(req); err == nil && proxy != nil {
+			return t.base.RoundTrip(req)
+		}
+	}
+	return t.direct.RoundTrip(req)
 }
 
 // decodeCover applies the dimension limits before decoding untrusted bytes.
