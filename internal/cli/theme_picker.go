@@ -296,7 +296,12 @@ func (m themePickerModel) View() tea.View {
 		status = "ZLIB_THEME=" + bookCell(m.override) + " overrides the saved preference"
 	}
 	if m.message != "" {
-		status = m.message
+		// A notice must not hide why the saved theme will not show.
+		if m.override != "" {
+			status = m.message + " · " + status
+		} else {
+			status = m.message
+		}
 	} else if w < 48 && m.override == "" {
 		status = "Ctrl+N new · Ctrl+E edit"
 	}

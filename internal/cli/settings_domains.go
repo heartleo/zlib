@@ -432,6 +432,11 @@ func (m settingsModel) domainView(w, h int) tea.View {
 			}
 		}
 		status = fmt.Sprintf("%s Checking domains… %d of %d", m.spinner.View(), checked, len(m.domains))
+		if m.message != "" {
+			// The reply to a key pressed during the check, such as why a row
+			// cannot be removed, would otherwise never appear.
+			status += " · " + m.message
+		}
 	}
 	controls := []keys.Binding{uiKey("esc", "back"), uiKey("enter", "use"), uiKey("a", "add mirror"), uiKey("d", "remove"), uiKey("r", "check again")}
 	v := screenView(w, h, "Settings / Domains", subtitle, strings.Join(lines, "\n"), status, controls...)

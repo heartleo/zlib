@@ -30,6 +30,7 @@ func (m settingsModel) updateFormats(k string) (tea.Model, tea.Cmd) {
 	case "enter", "ctrl+s":
 		m.save(m.formatValue())
 	case "ctrl+a":
+		m.message = ""
 		// Same as the search form: select everything, or clear when all are set.
 		if len(m.formats) == len(searchFormats) {
 			m.formats = nil
@@ -37,8 +38,10 @@ func (m settingsModel) updateFormats(k string) (tea.Model, tea.Cmd) {
 			m.formats = slices.Clone(searchFormats)
 		}
 	case "up", "k", "down", "j", "home", "end", "pgup", "pgdown":
+		m.message = ""
 		m.formatCursor = listCursor(k, m.formatCursor, len(searchFormats), max(1, m.height-10))
 	case "space":
+		m.message = ""
 		ext := searchFormats[m.formatCursor]
 		m.formats = slices.Clone(m.formats)
 		if i := slices.Index(m.formats, ext); i >= 0 {
