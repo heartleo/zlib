@@ -161,6 +161,9 @@ func (m searchSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.quitting = true
 			return m, tea.Quit
 		}
+		// The form knows nothing of requests the list started: answer them
+		// here, or they stay marked in flight and the spinner clock never stops.
+		m.details.adopt(msg)
 		next, _ := m.filter.Update(msg)
 		m.filter = next.(searchFilterForm)
 		if !m.filter.accepted {

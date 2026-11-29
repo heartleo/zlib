@@ -132,8 +132,12 @@ func (m inlineForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.cursor < len(m.fields) && len(m.fields[m.cursor].options) == 0 {
 		var cmd tea.Cmd
+		before := m.inputs[m.cursor].Value()
 		m.inputs[m.cursor], cmd = m.inputs[m.cursor].Update(msg)
 		m.fields[m.cursor].value = m.inputs[m.cursor].Value()
+		if m.fields[m.cursor].value != before {
+			m.message = "" // the error was about the old text
+		}
 		if m.inputs[m.cursor].Err != nil {
 			m.message = "Unable to paste. Try your terminal's Paste command."
 		}

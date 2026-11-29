@@ -192,11 +192,11 @@ func (m *coverGraphicsModel) source() coverSource {
 func (m *coverGraphicsModel) cardSource(model tea.Model) coverSource {
 	switch page := model.(type) {
 	case searchSelectModel:
-		if !page.quitting && page.state == searchStateResults && len(page.books) > 0 && !page.confirmDownload && (page.detailOpen || page.hasBookCard()) {
+		if !page.quitting && page.err == nil && page.state == searchStateResults && len(page.books) > 0 && !page.confirmDownload && (page.detailOpen || page.hasBookCard()) {
 			return cardCoverSource(page.details, page.selectedBook().Cover, page.width, page.height)
 		}
 	case historySelectModel:
-		if !page.quitting && page.state == historyStateResults && !page.confirmDownload {
+		if !page.quitting && page.err == nil && page.state == historyStateResults && !page.confirmDownload {
 			book := page.details.book(page.selectedBookRef(), zlib.Book{})
 			return cardCoverSource(page.details, book.Cover, page.width, page.height)
 		}
