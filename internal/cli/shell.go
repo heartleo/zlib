@@ -67,6 +67,10 @@ type shellModel struct {
 	// resume is the command to rerun once the domain page closes, after the
 	// user chose to change domain from a connection error.
 	resume string
+	// resized holds what the page asked to run when the shell resized it, until
+	// Update returns it. The shell resizes pages from methods that return no
+	// command, such as restore.
+	resized tea.Cmd
 }
 
 const shellNoticeTTL = 5 * time.Second
@@ -192,9 +196,9 @@ func (m *shellModel) open(kind string, page tea.Model) tea.Cmd {
 	m.typing = false
 	m.input.Blur()
 	m.status = ""
-	page, _ = page.Update(tea.WindowSizeMsg{Width: m.width, Height: m.contentHeight()})
+	page, resize := page.Update(tea.WindowSizeMsg{Width: m.width, Height: m.contentHeight()})
 	m.page = page
-	return shellCmd(m.generation, page.Init())
+	return tea.Batch(shellCmd(m.generation, resize), shellCmd(m.generation, page.Init()))
 }
 func (m *shellModel) home() {
 	if doctor, ok := m.page.(doctorPageModel); ok {
@@ -275,9 +279,37 @@ func (m shellModel) footerHeight() int {
 	return 1
 }
 
+// adoptStaleResult hands the data results of an older generation to the list
+// pages that asked for them. The shell drops the event, since the page it was
+// for may be gone, but a list kept in m.previous, or reopened by restore, has
+// already marked the request as in flight and would never ask again.
+func (m *shellModel) adoptStaleResult(msg tea.Msg) {
+	adopt := func(page tea.Model) tea.Model {
+		switch list := page.(type) {
+		case searchSelectModel:
+			list.details.adopt(msg)
+			return list
+		case historySelectModel:
+			list.details.adopt(msg)
+			return list
+		}
+		return page
+	}
+	if m.page != nil {
+		m.page = adopt(m.page)
+	}
+	if m.previous != nil {
+		m.previous = adopt(m.previous)
+	}
+}
+
+// resizePage tells the page its new size. A page answers by queueing work, such
+// as a cover request, and marks it in flight, so the command must still run.
 func (m *shellModel) resizePage() {
 	if m.page != nil {
-		m.page, _ = m.page.Update(tea.WindowSizeMsg{Width: m.width, Height: m.contentHeight()})
+		var cmd tea.Cmd
+		m.page, cmd = m.page.Update(tea.WindowSizeMsg{Width: m.width, Height: m.contentHeight()})
+		m.resized = tea.Batch(m.resized, shellCmd(m.generation, cmd))
 	}
 }
 
@@ -327,6 +359,10 @@ func (m shellModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	before := m.noticeVersion
 	next, cmd := m.update(msg)
 	m = next.(shellModel)
+	if m.resized != nil {
+		cmd = tea.Batch(cmd, m.resized)
+		m.resized = nil
+	}
 	if m.standalone && m.page == nil && m.kind == "" {
 		if m.status != "" {
 			m.openInfo(m.standaloneTitle, m.status)
@@ -359,6 +395,7 @@ func (m shellModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if event, ok := msg.(shellEvent); ok {
 		if event.generation != m.generation {
+			m.adoptStaleResult(event.msg)
 			return m, nil
 		}
 		if _, ok := event.msg.(tea.QuitMsg); ok {
@@ -457,6 +494,9 @@ func (m shellModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.resizePage()
 				} else if m.previous != nil {
 					m.restore()
+				} else if m.kind == "info" {
+					m.typing = false
+					m.input.Blur()
 				}
 				return m, nil
 			case "ctrl+c":
@@ -542,7 +582,9 @@ func (m shellModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.typing = true
 				m.input.SetValue("/")
 				m.selection = 0
-				m.status = ""
+				if m.kind != "info" { // status is the info page's text, which Esc gives back
+					m.status = ""
+				}
 				m.resizePage()
 				return m, m.input.Focus()
 			}
@@ -666,7 +708,12 @@ func (m *shellModel) dispatch(value string) tea.Cmd {
 	}
 	c, err := loadClient()
 	if err != nil {
+		// Text without a slash means a search. Kept as bare text it would be put
+		// back into an input that is idle, where Enter does nothing.
 		m.pending = value
+		if !strings.HasPrefix(value, "/") {
+			m.pending = "/search " + value
+		}
 		m.home()
 		if m.signedIn {
 			m.setError(shellErrorText(err))
@@ -863,6 +910,9 @@ func (m *shellModel) completed() tea.Cmd {
 		} else {
 			m.deliveryReturn = nil
 			m.restore()
+			if page.cancelledBeforeSaved && page.savedPath != "" {
+				m.setNotice("Download finished before it was cancelled: " + bookCell(page.savedPath))
+			}
 		}
 		return nil
 	case shellErrorModel:
@@ -888,12 +938,11 @@ func (m *shellModel) completed() tea.Cmd {
 		return nil
 	case themePickerModel:
 		if page.accepted {
-			cfg, _ := config.LoadConfig()
-			cfg.Theme = page.selected()
-			if err := config.SaveConfig(cfg); err != nil {
+			name := page.selected()
+			if err := saveTheme(name); err != nil {
 				m.setError(err.Error())
 			} else {
-				m.setSuccess("Theme saved: " + cfg.Theme)
+				m.setSuccess("Theme saved: " + name)
 			}
 			resolveTheme()
 		}

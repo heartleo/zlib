@@ -259,7 +259,11 @@ page, one step at a time ([Metadata](metadata.md)). A good run:
    what was read, and `sources` to ask other catalogues (`weread` sends the
    title to Tencent under the user's account, so name it only when asked;
    `goodreads` is never asked unless the user turned it on, so leave it out
-   unless the user wants it).
+   unless the user wants it). Descriptions are cut to about 600 characters to
+   keep the answer small, and a cut one ends in `…` with `new_truncated` (or
+   `description_truncated` on the match) set. To write a match's description,
+   look it up again with `full_descriptions` set: the text then comes whole, and
+   `edit_metadata` writes it exactly as given, so never pass a cut one.
 3. `edit_metadata` with the fields the user chose. Authors, languages and tags
    are lists; `cover_url` takes a match's cover URL (only https URLs on a
    catalogue's cover host are fetched); `identifiers` takes catalogue

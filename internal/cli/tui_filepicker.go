@@ -123,7 +123,9 @@ func (m sendFileModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	if m.editing {
+	// A folder read belongs to the list even while a path is being typed: the
+	// text box ignores it, and the list would stay on "Reading folder…".
+	if _, read := msg.(bookFileListMsg); m.editing && !read {
 		var cmd tea.Cmd
 		m.input, cmd = m.input.Update(msg)
 		return m, cmd

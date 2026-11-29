@@ -51,7 +51,7 @@ func TestTUIWalkthrough(t *testing.T) {
 	settings, _ := newSettingsModel(t.Context(), testSettingsStore(t), "domain")
 	settings.domains = []string{"https://z-lib.gd", "https://z-lib.gl"}
 	settings.checks = map[string]zlib.DomainCheck{
-		"https://z-lib.gd": {Domain: "https://z-lib.gd", Status: zlib.DomainStatusHealthy, FinalURL: "https://z-lib.gd/eapi/info/domains"},
+		"https://z-lib.gd": {Domain: "https://z-lib.gd", Status: zlib.DomainStatusHealthy, FinalURL: "https://z-lib.gd/eapi/info/domains", ZLibEAPI: true},
 		"https://z-lib.gl": {Domain: "https://z-lib.gl", Status: zlib.DomainStatusNetworkError},
 	}
 	settings.message = "Fixture domains; no probe performed"

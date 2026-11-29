@@ -192,7 +192,7 @@ func mirrorProbeError(origin string, check DomainCheck) error {
 	if err != nil || final.Scheme != "https" || !strings.EqualFold(final.Hostname(), strings.TrimPrefix(origin, "https://")) {
 		return fmt.Errorf("%w: %s redirects to %s; add the domain it redirects to instead", ErrMirrorUnverified, origin, check.FinalURL)
 	}
-	if !check.zlibEAPI {
+	if !check.ZLibEAPI {
 		return fmt.Errorf("%w: %s answered, but not with the Z-Library EAPI", ErrMirrorUnverified, origin)
 	}
 	return nil

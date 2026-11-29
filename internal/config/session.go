@@ -2,8 +2,8 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
-	"path/filepath"
 )
 
 type Session struct {
@@ -12,13 +12,16 @@ type Session struct {
 	Mode    string            `json:"mode,omitempty"`
 }
 
-func SessionPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "zlib", "session.json")
-}
+// SessionPath is where session.json lives, for messages. Loading, saving and
+// removing report a missing home directory instead of using this path.
+func SessionPath() string { return shownPath("session.json") }
 
 func LoadSession() (Session, error) {
-	data, err := os.ReadFile(SessionPath())
+	path, err := file("session.json")
+	if err != nil {
+		return Session{}, err
+	}
+	data, err := readFile(path)
 	if err != nil {
 		return Session{}, err
 	}
@@ -26,14 +29,27 @@ func LoadSession() (Session, error) {
 	return s, json.Unmarshal(data, &s)
 }
 
-func SaveSession(s Session) error {
-	path := SessionPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+// RemoveSession deletes the saved session and reports whether a file existed.
+func RemoveSession() (bool, error) {
+	path, err := file("session.json")
+	if err != nil {
+		return false, err
 	}
+	err = removeFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func SaveSession(s Session) error {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0600)
+	path, err := file("session.json")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data)
 }

@@ -22,10 +22,10 @@ func TestNoDomainsErrorFailsOnlyWhenNothingIsUsable(t *testing.T) {
 
 func TestAvailableDomains(t *testing.T) {
 	results := []zlib.DomainCheck{
-		{Domain: "https://z-lib.gd", Status: zlib.DomainStatusHealthy, FinalURL: "https://z-lib.gd/eapi/info/domains"},
+		{Domain: "https://z-lib.gd", Status: zlib.DomainStatusHealthy, FinalURL: "https://z-lib.gd/eapi/info/domains", ZLibEAPI: true},
 		{Domain: "https://challenge.example", Status: zlib.DomainStatusChallenged},
 		{Domain: "https://blocked.example", Status: zlib.DomainStatusDiamWallBlocked},
-		{Domain: "https://hop.example", Status: zlib.DomainStatusHealthy, FinalURL: "https://untrusted.example/eapi/info/domains"},
+		{Domain: "https://hop.example", Status: zlib.DomainStatusHealthy, FinalURL: "https://untrusted.example/eapi/info/domains", ZLibEAPI: true},
 	}
 	got := availableDomains(results)
 	if len(got) != 1 || got[0].Domain != "https://z-lib.gd" {
@@ -62,5 +62,26 @@ func TestValidateDoctorProxy(t *testing.T) {
 				t.Errorf("validateDoctorProxy(%q) = %q, want %q", tt.value, got, tt.want)
 			}
 		})
+	}
+}
+
+// A host can answer the domains probe with 200 and "{}" or an error envelope.
+// By status alone it is healthy, but it is not Z-Library, so doctor and the
+// domain pages must not recommend it.
+func TestADomainThatDoesNotAnswerAsZLibraryIsNotAvailable(t *testing.T) {
+	notZLibrary := zlib.DomainCheck{Domain: "https://z-lib.gd", Status: zlib.DomainStatusHealthy, FinalURL: "https://z-lib.gd/eapi/info/domains"}
+	if got := availableDomains([]zlib.DomainCheck{notZLibrary}); len(got) != 0 {
+		t.Errorf("doctor recommends a host that did not answer as Z-Library: %+v", got)
+	}
+	if origin, ok := usableOrigin(notZLibrary); ok {
+		t.Errorf("the domain page offers %s, which did not answer as Z-Library", origin)
+	}
+	real := notZLibrary
+	real.ZLibEAPI = true
+	if len(availableDomains([]zlib.DomainCheck{real})) != 1 {
+		t.Error("a host that answered as Z-Library was dropped")
+	}
+	if _, ok := usableOrigin(real); !ok {
+		t.Error("the domain page dropped a host that answered as Z-Library")
 	}
 }

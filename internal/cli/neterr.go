@@ -31,7 +31,10 @@ func describeNetworkError(err error) (netFailure, bool) {
 		return netFailure{}, false
 	}
 	bot := errors.Is(err, zlib.ErrBotProtection)
-	if _, isNetwork := classifyNetworkError(err); !isNetwork && !bot {
+	// exitCode files a redirect loop under network failures; the screens that
+	// describe them, and offer another domain, have to agree.
+	loop := errors.Is(err, zlib.ErrRedirectLoop)
+	if _, isNetwork := classifyNetworkError(err); !isNetwork && !bot && !loop {
 		return netFailure{}, false
 	}
 	f := netFailure{host: failedHost(err), detail: networkDetail(err)}
@@ -39,6 +42,8 @@ func describeNetworkError(err error) (netFailure, bool) {
 	switch {
 	case bot:
 		f.reason = "The domain is behind bot protection (DiamWall) and blocked the request."
+	case loop:
+		f.reason = "The server kept redirecting the request and never answered."
 	case strings.Contains(text, "tls handshake timeout"):
 		f.reason = "The secure connection (TLS handshake) did not finish in time."
 	case strings.Contains(text, "timeout"), strings.Contains(text, "deadline exceeded"), strings.Contains(text, "timed out"):

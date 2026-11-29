@@ -204,6 +204,25 @@ func (h *mobiHeader) encode(s string) []byte {
 	return []byte(s)
 }
 
+// check reports a character the header's code page cannot hold. encode would
+// write "?" for it, so a value must pass check first.
+func (h *mobiHeader) check(s string) error {
+	if h.encoding != 1252 {
+		return nil
+	}
+	var bad rune
+	cp1252.encode(s, func(r rune) string {
+		if bad == 0 {
+			bad = r
+		}
+		return "?"
+	})
+	if bad != 0 {
+		return fmt.Errorf("%w: %q cannot be stored in this MOBI's Windows-1252 text", ErrUnrepresentable, bad)
+	}
+	return nil
+}
+
 func (h *mobiHeader) strings(typ uint32) []string {
 	var out []string
 	for _, r := range h.exth {
@@ -357,10 +376,14 @@ func (h *mobiHeader) rebuild(c *Changes, next *Metadata) ([]byte, error) {
 
 	drop := map[uint32]bool{}
 	var add []exthRecord
+	var unstorable error
 	str := func(typ uint32, values ...string) {
 		drop[typ] = true
 		for _, v := range values {
 			if v != "" {
+				if err := h.check(v); err != nil && unstorable == nil {
+					unstorable = err
+				}
 				add = append(add, exthRecord{typ, h.encode(v)})
 			}
 		}
@@ -391,6 +414,9 @@ func (h *mobiHeader) rebuild(c *Changes, next *Metadata) ([]byte, error) {
 	}
 	if _, ok := c.Identifiers["asin"]; ok {
 		str(exthASIN, next.Identifier("asin"))
+	}
+	if unstorable != nil {
+		return nil, unstorable
 	}
 	var records []exthRecord
 	for _, r := range h.exth {

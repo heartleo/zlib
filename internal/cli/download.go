@@ -292,6 +292,13 @@ const (
 	stateCancelled
 )
 
+// inFlight reports whether the download can still fail or be cancelled.
+// Cancelled and Complete are final; see downloadRule in
+// download_state_test.go for what each event does in each state.
+func (m downloadModel) inFlight() bool {
+	return m.state == stateFetching || m.state == stateDownloading
+}
+
 type downloadModel struct {
 	width, height  int
 	id             string
@@ -308,14 +315,17 @@ type downloadModel struct {
 	savedPath      string
 	savedSize      int64
 	stayOnComplete bool
-	completeOffset int
-	completeAction int
-	sendToKindle   bool
-	autoKindle     bool // explicit list shortcut; skip directory and send dialogs
-	sendToWeRead   bool
-	fixMetadata    bool
-	noEmbed        bool          // --no-embed: leave the file's ISBN alone
-	embedded       *embeddedISBN // what the download recorded in the file
+	// cancelledBeforeSaved is set when the file arrived after the user pressed
+	// Esc. It is on disk although the page was cancelled.
+	cancelledBeforeSaved bool
+	completeOffset       int
+	completeAction       int
+	sendToKindle         bool
+	autoKindle           bool // explicit list shortcut; skip directory and send dialogs
+	sendToWeRead         bool
+	fixMetadata          bool
+	noEmbed              bool          // --no-embed: leave the file's ISBN alone
+	embedded             *embeddedISBN // what the download recorded in the file
 	// book is the Z-Library record fetched before the download; its ISBN
 	// seeds the metadata lookup. Empty for a direct URL.
 	book zlib.Book
@@ -408,10 +418,18 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case errMsg:
+		// Cancelling stops the transfer, which reports its own error. That
+		// error is not a failure, and a saved file is not undone by one.
+		if !m.inFlight() {
+			return m, nil
+		}
 		m.err = msg.err
 		return m, tea.Quit
 
 	case fetchDoneMsg:
+		if m.state != stateFetching {
+			return m, nil
+		}
 		m.state = stateDownloading
 		m.book = msg.book
 		m.bookName = msg.book.Name
@@ -481,7 +499,7 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.completeOffset = min(max(0, m.completeOffset), m.maxCompleteOffset())
 			return m, nil
 		}
-		if msg.String() == "ctrl+c" || msg.String() == "esc" {
+		if (msg.String() == "ctrl+c" || msg.String() == "esc") && m.state != stateComplete {
 			if m.cancel != nil {
 				m.cancel()
 			}
@@ -500,6 +518,7 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(progressCmd, waitForMsg(m.downloadCh))
 
 	case downloadDoneMsg:
+		m.cancelledBeforeSaved = m.state == stateCancelled
 		m.savedPath = msg.path
 		if path, err := filepath.Abs(msg.path); err == nil {
 			m.savedPath = path
@@ -655,9 +674,13 @@ func (m downloadModel) viewContent() string {
 		out := fmt.Sprintf("  Downloading: %s\n  %s %s\n  %s\n",
 			m.bookName, bar, m.percentLabel(), colorFaint(m.transferDetail()))
 		if m.state == stateCancelled {
-			out += fmt.Sprintf("\n  %s %s\n",
-				colorRed(symbolError),
-				colorRed("Download cancelled (incomplete file removed)"))
+			// Cancelling removes a partial file. Once every byte has arrived the
+			// file is renamed into place, and nothing removes it after that.
+			note := "Download cancelled (incomplete file removed)"
+			if m.total > 0 && m.written >= m.total {
+				note = "Download cancelled after the file finished; it may already be saved"
+			}
+			out += fmt.Sprintf("\n  %s %s\n", colorRed(symbolError), colorRed(note))
 		}
 		return out
 	}

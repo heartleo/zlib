@@ -298,3 +298,22 @@ func TestUseOtherTitleSwapsAndRecomputesTheGuess(t *testing.T) {
 		t.Errorf("the switch changed more than the title: %+v vs %+v", y.Query, x.Query)
 	}
 }
+
+// A title the user typed is theirs, not a guess. Switching to the other title
+// and back used to re-derive its provenance from the file, which demoted it to
+// "file name" and marked it guessed.
+func TestUseOtherTitleReturnsAnEditedTitleAsEdited(t *testing.T) {
+	b := realBooks()[2]
+	x := Extract(b.name, b.metadata(), nil, Hint{})
+	x.Query.Title, x.TitleFrom, x.Query.TitleGuessed = "Typed Title", "edited", false
+
+	away := x.UseOtherTitle()
+	if away.Query.Title == "Typed Title" || away.AltTitle != "Typed Title" {
+		t.Fatalf("the first switch did not move the edited title aside: %q / %q", away.Query.Title, away.AltTitle)
+	}
+	back := away.UseOtherTitle()
+	if back.Query.Title != "Typed Title" || back.TitleFrom != "edited" || back.Query.TitleGuessed {
+		t.Fatalf("after switching back: title %q from %q guessed %v; want it still edited and not a guess",
+			back.Query.Title, back.TitleFrom, back.Query.TitleGuessed)
+	}
+}

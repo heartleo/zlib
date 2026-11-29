@@ -234,7 +234,11 @@ func sendMailContext(ctx context.Context, host string, port int, implicitTLS boo
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	// The server has answered 250 to the message, so it is queued. A QUIT that
+	// then fails says nothing about delivery, and reporting it as a failed send
+	// sends the user back to send the same book again.
+	_ = c.Quit()
+	return nil
 }
 
 // idleTimeoutConn pushes the deadline forward before every read and write.

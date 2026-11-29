@@ -65,6 +65,7 @@ func withDemoMCPFixtures(t *testing.T) {
 			Status:     zlib.DomainStatusHealthy,
 			HTTPStatus: http.StatusOK,
 			FinalURL:   "https://z-lib.gd/eapi/info/domains",
+			ZLibEAPI:   true,
 		}}
 	}
 	t.Cleanup(func() { probeAvailableDomains = prevProbe })

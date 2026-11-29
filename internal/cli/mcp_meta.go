@@ -28,6 +28,9 @@ const (
 	// results, which an agent reads as tokens. The file keeps its own.
 	mcpCandidateDescription = 600
 	mcpFileDescription      = 2000
+	// mcpFullDescription is the cap when the agent asked for whole descriptions
+	// to write into a file. It only guards against an absurd catalogue reply.
+	mcpFullDescription = 50000
 )
 
 type mcpReadMetadataInput struct {
@@ -35,11 +38,12 @@ type mcpReadMetadataInput struct {
 }
 
 type mcpLookupMetadataInput struct {
-	FilePath string   `json:"file_path,omitempty" jsonschema:"Local ebook to look up and compare the matches with. Its file name and metadata build the search."`
-	Title    string   `json:"title,omitempty" jsonschema:"Title to search for, in place of the one read from the file."`
-	Authors  []string `json:"authors,omitempty" jsonschema:"Authors to search for, in place of the ones read from the file."`
-	ISBN     string   `json:"isbn,omitempty" jsonschema:"ISBN-10 or ISBN-13 to search for. An ISBN gives the exact edition."`
-	Sources  []string `json:"sources,omitempty" jsonschema:"Catalogues to ask: openlibrary, google, goodreads, douban or weread. Leave unset to use the user's configuration. weread sends the title to Tencent under the user's account, so name it only when the user asked. goodreads is never asked unless the user turned it on, so leave it out unless the user wants it."`
+	FilePath         string   `json:"file_path,omitempty" jsonschema:"Local ebook to look up and compare the matches with. Its file name and metadata build the search."`
+	Title            string   `json:"title,omitempty" jsonschema:"Title to search for, in place of the one read from the file."`
+	Authors          []string `json:"authors,omitempty" jsonschema:"Authors to search for, in place of the ones read from the file."`
+	ISBN             string   `json:"isbn,omitempty" jsonschema:"ISBN-10 or ISBN-13 to search for. An ISBN gives the exact edition."`
+	FullDescriptions bool     `json:"full_descriptions,omitempty" jsonschema:"Return descriptions whole instead of cut to about 600 characters. Set it when you mean to write a match's description with edit_metadata; the answer is larger."`
+	Sources          []string `json:"sources,omitempty" jsonschema:"Catalogues to ask: openlibrary, google, goodreads, douban or weread. Leave unset to use the user's configuration. weread sends the title to Tencent under the user's account, so name it only when the user asked. goodreads is never asked unless the user turned it on, so leave it out unless the user wants it."`
 }
 
 type mcpEditMetadataInput struct {
@@ -55,7 +59,7 @@ type mcpEditMetadataInput struct {
 	Languages   []string          `json:"languages,omitempty" jsonschema:"Language codes, such as en or zh."`
 	Tags        []string          `json:"tags,omitempty" jsonschema:"Tags, replacing the file's. A tag must not contain a comma."`
 	Rating      *float64          `json:"rating,omitempty" jsonschema:"Rating from 0 to 5 stars, in halves."`
-	Description string            `json:"description,omitempty" jsonschema:"Description; paragraphs are kept."`
+	Description string            `json:"description,omitempty" jsonschema:"Description; paragraphs are kept. Written exactly as given, so never pass text that lookup_metadata cut (new_truncated or description_truncated true)."`
 	ISBN        string            `json:"isbn,omitempty" jsonschema:"One valid ISBN-10 or ISBN-13. Written as the isbn identifier."`
 	Identifiers map[string]string `json:"identifiers,omitempty" jsonschema:"Catalogue identifiers to write, by scheme: google, openlibrary, goodreads, douban or weread. Copy them from a lookup match."`
 	CoverURL    string            `json:"cover_url,omitempty" jsonschema:"A cover_url from a lookup match. It is downloaded from a trusted catalogue host and embedded. MOBI and AZW3 files can only replace a cover they already have."`
@@ -151,12 +155,15 @@ type mcpReadMetadataResult struct {
 
 // mcpPlannedChange is one field a match would change in the file.
 type mcpPlannedChange struct {
-	Field    string `json:"field" jsonschema:"title, authors, series, publisher, languages, tags, published, description, cover or identifier:<scheme>."`
-	Old      string `json:"old,omitempty" jsonschema:"What the file holds, empty when the field is empty."`
-	New      string `json:"new" jsonschema:"What the match says, as text."`
-	Fill     bool   `json:"fill,omitempty" jsonschema:"True when the file has no value yet."`
-	Selected bool   `json:"selected,omitempty" jsonschema:"True for the rows to take unless the user decides otherwise: fills from a confirmed match."`
-	Note     string `json:"note,omitempty" jsonschema:"check edition: differs between editions, and this match is a guess. may be another book: the ISBN agrees but the title does not."`
+	Field string `json:"field" jsonschema:"title, authors, series, publisher, languages, tags, published, description, cover or identifier:<scheme>."`
+	Old   string `json:"old,omitempty" jsonschema:"What the file holds, empty when the field is empty."`
+	New   string `json:"new" jsonschema:"What the match says, as text."`
+	// NewTruncated and OldTruncated mean the text was cut for this listing.
+	NewTruncated bool   `json:"new_truncated,omitempty" jsonschema:"True when new was cut to fit and ends with an ellipsis. Do not pass it to edit_metadata: it would write the cut text."`
+	OldTruncated bool   `json:"old_truncated,omitempty" jsonschema:"True when old was cut to fit."`
+	Fill         bool   `json:"fill,omitempty" jsonschema:"True when the file has no value yet."`
+	Selected     bool   `json:"selected,omitempty" jsonschema:"True for the rows to take unless the user decides otherwise: fills from a confirmed match."`
+	Note         string `json:"note,omitempty" jsonschema:"check edition: differs between editions, and this match is a guess. may be another book: the ISBN agrees but the title does not."`
 }
 
 type mcpMetadataCandidate struct {
@@ -327,6 +334,10 @@ func handleMCPLookupMetadata(ctx context.Context, _ *mcp.CallToolRequest, in mcp
 	} else {
 		sources = newMetaSourcesForBook(metaTransport(), metaBookIsChinese(cur, x.Query.Title, x.Query.Authors))
 	}
+	descriptionCap := mcpCandidateDescription
+	if in.FullDescriptions {
+		descriptionCap = mcpFullDescription
+	}
 	res, err := metasource.Lookup(ctx, sources, x.Query, metasource.Options{MaxResults: metaResultLimit()})
 	switch {
 	case errors.Is(err, metasource.ErrNoQuery):
@@ -355,16 +366,17 @@ func handleMCPLookupMetadata(ctx context.Context, _ *mcp.CallToolRequest, in mcp
 		for _, id := range c.Identifiers {
 			mc.Identifiers = append(mc.Identifiers, ebookmeta.Identifier{Scheme: safeText(id.Scheme), Value: safeText(id.Value)})
 		}
-		mc.Description, mc.DescriptionTruncated = cutText(metasource.PlainText(c.Description), mcpCandidateDescription)
+		mc.Description, mc.DescriptionTruncated = cutText(metasource.PlainText(c.Description), descriptionCap)
 		if cur != nil {
 			for _, ch := range metasource.Plan(cur, c) {
 				if !canOfferChange(format, cur, ch) {
 					continue
 				}
-				new, _ := cutText(ch.New, mcpCandidateDescription)
-				old, _ := cutText(ch.Old, mcpCandidateDescription)
+				new, newCut := cutText(ch.New, descriptionCap)
+				old, oldCut := cutText(ch.Old, descriptionCap)
 				mc.Changes = append(mc.Changes, mcpPlannedChange{
-					Field: string(ch.Field), Old: old, New: new, Fill: ch.Fill, Selected: ch.DefaultSelected(), Note: ch.Note,
+					Field: string(ch.Field), Old: old, New: new, NewTruncated: newCut, OldTruncated: oldCut,
+					Fill: ch.Fill, Selected: ch.DefaultSelected(), Note: ch.Note,
 				})
 			}
 		}
@@ -552,8 +564,11 @@ func buildMCPEdit(in mcpEditMetadataInput, cur *ebookmeta.Metadata, format ebook
 			return req, fmt.Errorf("clear: %q is not a field of this file (use title_sort, authors, author_sort, series, publisher, published, languages, tags, rating, description or identifier:<scheme>)", name)
 		}
 		old := metasource.FileValue(cur, f)
-		if strings.HasPrefix(string(f), "identifier:") {
-			old = cur.Identifier(strings.TrimPrefix(string(f), "identifier:"))
+		if scheme, ok := strings.CutPrefix(string(f), "identifier:"); ok {
+			if scheme == cur.UniqueScheme && cur.Identifier(scheme) != "" {
+				return req, fmt.Errorf("clear: %s is this EPUB's unique identifier, which it must keep; set another value with identifiers instead", name)
+			}
+			old = cur.Identifier(scheme)
 		}
 		if old == "" {
 			continue // already empty: nothing to do
@@ -715,7 +730,10 @@ func mcpRenameName(in mcpEditMetadataInput, path string, cur, predicted *ebookme
 		return name, nil
 	}
 	title, authors := predicted.Title, predicted.Authors
-	if in.Title == "" && len(in.Authors) == 0 {
+	// A call that clears the authors writes none, but the file must not keep
+	// them in its name: the lookup fallback reads the metadata from before it.
+	clearsNames := slices.Contains(in.Clear, "authors") || slices.Contains(in.Clear, "title")
+	if in.Title == "" && len(in.Authors) == 0 && !clearsNames {
 		q := metasource.Extract(filepath.Base(path), cur, nil, metasource.Hint{NameLayout: metaNameLayout()}).Query
 		title, authors = q.Title, q.Authors
 	}

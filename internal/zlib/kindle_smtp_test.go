@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -34,6 +35,9 @@ type fakeSMTP struct {
 	stallAt  string
 	stalled  chan struct{}
 	resume   chan struct{}
+	// dropQuit makes the server hang up on QUIT without answering, as a server
+	// that closes the connection right after accepting the message does.
+	dropQuit atomic.Bool
 }
 
 func (f *fakeSMTP) stall() {
@@ -177,6 +181,9 @@ func (f *fakeSMTP) serve(conn net.Conn, tlsConfig *tls.Config, overTLS, offerSTA
 			s.data = string(data)
 			_ = tp.PrintfLine("250 queued")
 		case "QUIT":
+			if f.dropQuit.Load() {
+				return
+			}
 			_ = tp.PrintfLine("221 bye")
 			return
 		default:
@@ -432,5 +439,23 @@ func assertSMTPContextError(t *testing.T, result <-chan error, want error) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("SMTP did not stop promptly after context cancellation")
+	}
+}
+
+// The server answers 250 to the message and only then misbehaves on QUIT. The
+// mail is already queued, so reporting a failure sends the user back to send it
+// again, and the book arrives twice.
+func TestSendToKindleSucceedsOnceTheServerAcceptedTheMessage(t *testing.T) {
+	tlsConfig := smtpTestTLS(t)
+	f := startFakeSMTP(t, tlsConfig, true, false)
+	f.dropQuit.Store(true)
+
+	err := SendToKindle(kindleTestFile(t), kindleTestConfig(f.port, SMTPSecurityTLS), "app-password")
+	session := <-f.sessions
+	if session.data == "" {
+		t.Fatal("the server never received the message; the test does not exercise QUIT")
+	}
+	if err != nil {
+		t.Fatalf("SendToKindle() = %v after the server accepted the message; a retry would send it twice", err)
 	}
 }

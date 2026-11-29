@@ -84,6 +84,7 @@ func (m themePickerModel) updateEditor(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch key.String() {
 			case "esc":
 				m.mode = ""
+				m.message = ""
 				return m, nil
 			case "enter":
 				name := strings.TrimSpace(m.editor.Value())

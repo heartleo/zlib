@@ -2,23 +2,25 @@ package config
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 
 	"github.com/heartleo/zlib/internal/zlib"
 )
 
-func KindleConfigPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "zlib", "kindle.json")
-}
+// KindleConfigPath is where kindle.json lives, for messages and for callers
+// that pass it on. Loading and saving through the default location report a
+// missing home directory instead of using this path.
+func KindleConfigPath() string { return shownPath("kindle.json") }
 
 func LoadKindleConfig() (zlib.KindleConfig, error) {
-	return LoadKindleConfigFrom(KindleConfigPath())
+	path, err := file("kindle.json")
+	if err != nil {
+		return zlib.KindleConfig{}, err
+	}
+	return LoadKindleConfigFrom(path)
 }
 
 func LoadKindleConfigFrom(path string) (zlib.KindleConfig, error) {
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if err != nil {
 		return zlib.KindleConfig{}, err
 	}
@@ -27,16 +29,17 @@ func LoadKindleConfigFrom(path string) (zlib.KindleConfig, error) {
 }
 
 func SaveKindleConfig(cfg zlib.KindleConfig) error {
-	return SaveKindleConfigTo(KindleConfigPath(), cfg)
+	path, err := file("kindle.json")
+	if err != nil {
+		return err
+	}
+	return SaveKindleConfigTo(path, cfg)
 }
 
 func SaveKindleConfigTo(path string, cfg zlib.KindleConfig) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0600)
+	return writeFileAtomic(path, data)
 }

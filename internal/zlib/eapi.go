@@ -220,9 +220,20 @@ func (c *Client) eapiRequest(ctx context.Context, method, path string, values ur
 		return nil, err
 	}
 	defer resp.Body.Close()
-	responseBody, err := io.ReadAll(resp.Body)
+	// The body is held whole, so a mirror that never stops sending must not be
+	// able to fill memory. Read one byte past the limit to tell the two apart.
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, maxEAPIResponse+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(responseBody) > maxEAPIResponse {
+		return nil, fmt.Errorf("EAPI response too large (over %d MiB) from %s", maxEAPIResponse>>20, resp.Request.URL.Host)
+	}
+
+	// A browser challenge served in place of JSON is anti-bot protection, not a
+	// malformed API answer.
+	if isHTMLBody(resp.Header.Get("Content-Type")) && isChallengePage(string(responseBody)) {
+		return nil, &BotProtectionError{StatusCode: resp.StatusCode, URL: resp.Request.URL.String()}
 	}
 
 	// EAPI answers with application/json, so isBotProtectionResponse skips the
@@ -459,6 +470,10 @@ func eapiCategoryText(value any) string {
 // decodeEAPIJSON decodes an EAPI response into target and strips control
 // characters from every string in it (see cleanText), so no caller can print
 // a terminal escape sequence the server sent.
+// maxEAPIResponse bounds one API reply. The largest real ones are lists of a
+// few dozen books, well under a megabyte.
+const maxEAPIResponse = 32 << 20
+
 func decodeEAPIJSON(body []byte, target any) error {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()

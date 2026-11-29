@@ -1,10 +1,12 @@
 package zlib
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,12 +28,20 @@ const DefaultDownloadRetries = 3
 // attempt. It is a var so tests can shorten it.
 var downloadRetryBase = time.Second
 
-// downloadStallTimeout bounds how long a download may go without receiving
-// data, from the first request to the last byte. A slow transfer that keeps
-// making progress is never cut off; a connection that stops delivering is,
-// instead of hanging an unattended command forever. It is a var so tests can
-// shorten it.
+// downloadStallTimeout bounds how long a request or transfer may go without
+// receiving data. A slow transfer that keeps making progress is never cut off;
+// a connection that stops delivering is, instead of hanging an unattended
+// command forever. Waiting to retry does not count: the client chose that
+// sleep, so it must not turn a long backoff into a "stall". It is a var so
+// tests can shorten it.
 var downloadStallTimeout = 2 * time.Minute
+
+// stallWatch is the timer behind downloadStallTimeout. It runs while a request
+// or the transfer is outstanding and is paused while the client waits to retry.
+type stallWatch struct{ timer *time.Timer }
+
+func (s *stallWatch) reset() { s.timer.Reset(downloadStallTimeout) }
+func (s *stallWatch) pause() { s.timer.Stop() }
 
 // errDownloadStalled is the cancellation cause recorded when
 // downloadStallTimeout fires.
@@ -67,23 +77,23 @@ func (c *Client) DownloadWithContext(ctx context.Context, downloadURL, destDir s
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	stall := time.AfterFunc(downloadStallTimeout, func() { cancel(errDownloadStalled) })
-	defer stall.Stop()
+	stall := &stallWatch{time.AfterFunc(downloadStallTimeout, func() { cancel(errDownloadStalled) })}
+	defer stall.pause()
 	progress := func(written, total int64) {
-		stall.Reset(downloadStallTimeout)
+		stall.reset()
 		if progressFn != nil {
 			progressFn(written, total)
 		}
 	}
 
-	result, err := c.download(ctx, downloadURL, destDir, progress)
+	result, err := c.download(ctx, downloadURL, destDir, progress, stall)
 	if err != nil && errors.Is(context.Cause(ctx), errDownloadStalled) {
 		return DownloadResult{}, fmt.Errorf("%w: no data received for %s", ErrDownloadFailed, downloadStallTimeout)
 	}
 	return result, err
 }
 
-func (c *Client) download(ctx context.Context, downloadURL, destDir string, progressFn func(written, total int64)) (DownloadResult, error) {
+func (c *Client) download(ctx context.Context, downloadURL, destDir string, progressFn func(written, total int64), stall *stallWatch) (DownloadResult, error) {
 	resolvedURL, err := c.resolveEAPIFileURL(ctx, downloadURL)
 	if err != nil {
 		return DownloadResult{}, err
@@ -98,7 +108,7 @@ func (c *Client) download(ctx context.Context, downloadURL, destDir string, prog
 		CheckRedirect: c.checkDownloadRedirect,
 	}
 
-	resp, err := c.openDownload(ctx, dlClient, downloadURL)
+	resp, err := c.openDownload(ctx, dlClient, downloadURL, stall)
 	if err != nil {
 		return DownloadResult{}, err
 	}
@@ -109,12 +119,41 @@ func (c *Client) download(ctx context.Context, downloadURL, destDir string, prog
 	}
 
 	filename := sanitizeFilename(filenameFromResponse(resp, downloadURL))
+	if err := rejectWebPage(resp, filename); err != nil {
+		return DownloadResult{}, err
+	}
 	destPath := filepath.Join(destDir, filename)
 	written, err := saveDownload(resp, destPath, progressFn)
 	if err != nil {
 		return DownloadResult{}, err
 	}
 	return DownloadResult{FilePath: destPath, Size: written}, nil
+}
+
+// webPagePeek is how much of a web page is read to tell the anti-bot page from
+// any other: its <title> comes first.
+const webPagePeek = 8 << 10
+
+// rejectWebPage fails a response that declares itself a web page when the file
+// asked for is not one. Anti-bot and error pages arrive with status 200, and
+// saving one under the book's name reported success for a file no reader can
+// open. Only a declared web page is refused: mirrors label real books as
+// octet-stream, epub, plain text or nothing at all, and all of those are saved.
+// On success resp.Body still yields the whole body.
+func rejectWebPage(resp *http.Response, filename string) error {
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "text/html" && mediaType != "application/xhtml+xml") {
+		return nil
+	}
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".html", ".htm", ".xhtml":
+		return nil
+	}
+	head, _ := bufio.NewReaderSize(resp.Body, webPagePeek).Peek(webPagePeek)
+	if isBotProtectionResponse(resp.StatusCode, resp.Header, head) {
+		return &BotProtectionError{StatusCode: resp.StatusCode, URL: resp.Request.URL.String()}
+	}
+	return fmt.Errorf("%w: the server sent a web page instead of the book", ErrDownloadFailed)
 }
 
 // saveDownload streams resp.Body into a temporary file beside destPath and
@@ -177,12 +216,15 @@ func saveDownload(resp *http.Response, destPath string, progressFn func(written,
 // the same answer. Only the request is retried: once bytes are flowing the
 // caller owns the stream. The returned response may still carry a non-2xx
 // status the caller must handle.
-func (c *Client) openDownload(ctx context.Context, client *http.Client, rawURL string) (*http.Response, error) {
+func (c *Client) openDownload(ctx context.Context, client *http.Client, rawURL string, stall *stallWatch) (*http.Response, error) {
 	var lastErr error
 	delay := downloadRetryBase
 	for attempt := 0; attempt <= c.downloadRetries; attempt++ {
 		if attempt > 0 {
-			if err := sleepContext(ctx, delay); err != nil {
+			stall.pause()
+			err := sleepContext(ctx, delay)
+			stall.reset()
+			if err != nil {
 				return nil, err
 			}
 			delay *= 2

@@ -39,7 +39,7 @@ func typeText(t *testing.T, m settingsModel, text string) settingsModel {
 }
 
 func healthy(origin string) zlib.DomainCheck {
-	return zlib.DomainCheck{Domain: origin, Status: zlib.DomainStatusHealthy, FinalURL: origin + "/eapi/info/domains"}
+	return zlib.DomainCheck{Domain: origin, Status: zlib.DomainStatusHealthy, FinalURL: origin + "/eapi/info/domains", ZLibEAPI: true}
 }
 
 func TestDomainPageListsMirrorsFirstWhileChecking(t *testing.T) {
@@ -114,7 +114,7 @@ func TestDomainPageShowsEveryResultAndUsesOnlyAvailableRows(t *testing.T) {
 		checks[d] = zlib.DomainCheck{Domain: d, Status: zlib.DomainStatusDiamWallBlocked}
 	}
 	checks["https://mirror.example"] = healthy("https://mirror.example")
-	checks["https://hop.example"] = zlib.DomainCheck{Domain: "https://hop.example", Status: zlib.DomainStatusHealthy, FinalURL: "https://zlib.bz/eapi/info/domains"}
+	checks["https://hop.example"] = zlib.DomainCheck{Domain: "https://hop.example", Status: zlib.DomainStatusHealthy, FinalURL: "https://zlib.bz/eapi/info/domains", ZLibEAPI: true}
 	m, _ = settingsStep(t, m, settingsProbeMsg{generation: m.generation, checks: checks})
 
 	view := ansi.Strip(m.View().Content)

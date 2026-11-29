@@ -3,12 +3,14 @@
 package guard
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -309,5 +311,245 @@ func TestNarrowingCheckerCatchesTheOriginalMistake(t *testing.T) {
 	good := `func f(s string) uint16 { n, _ := strconv.ParseInt(s, 10, 64); if n < 0 || n > 65535 { return 0 }; return uint16(n) }`
 	if got := check(good); len(got) != 0 {
 		t.Fatalf("a range-checked conversion was reported: %v", got)
+	}
+}
+
+// shellKindsNeverOpened reports each string the shell's kind is compared with
+// that nothing ever sets. The shell tells its pages apart by a kind string
+// (m.open("list", ...), then m.kind == "list"), and a misspelled comparison
+// compiles and never matches: the branch it guards is dead and nothing says so.
+// A kind is set by open's first argument or by assigning to a kind field.
+func shellKindsNeverOpened(fset *token.FileSet, files map[string]*ast.File) []string {
+	str := func(e ast.Expr) (string, bool) {
+		lit, ok := e.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return "", false
+		}
+		return strings.Trim(lit.Value, `"`), true
+	}
+	isKind := func(e ast.Expr) bool {
+		switch e := e.(type) {
+		case *ast.SelectorExpr:
+			return e.Sel.Name == "kind"
+		case *ast.Ident:
+			return e.Name == "kind"
+		}
+		return false
+	}
+	set := map[string]bool{"": true} // home has no kind
+	type use struct {
+		kind string
+		pos  token.Pos
+	}
+	var compared []use
+	for path, f := range files {
+		if !strings.HasPrefix(path, "cli/") {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "open" && len(n.Args) > 0 {
+					if s, ok := str(n.Args[0]); ok {
+						set[s] = true
+					}
+				}
+			case *ast.AssignStmt:
+				for i, lhs := range n.Lhs {
+					if i < len(n.Rhs) && isKind(lhs) {
+						if s, ok := str(n.Rhs[i]); ok {
+							set[s] = true
+						}
+					}
+				}
+			case *ast.BinaryExpr:
+				if n.Op == token.EQL || n.Op == token.NEQ {
+					if s, ok := str(n.Y); ok && isKind(n.X) {
+						compared = append(compared, use{s, n.Pos()})
+					}
+				}
+			case *ast.SwitchStmt:
+				if n.Tag != nil && isKind(n.Tag) {
+					for _, c := range n.Body.List {
+						for _, e := range c.(*ast.CaseClause).List {
+							if s, ok := str(e); ok {
+								compared = append(compared, use{s, e.Pos()})
+							}
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	var known []string
+	for k := range set {
+		if k != "" {
+			known = append(known, k)
+		}
+	}
+	slices.Sort(known)
+	var out []string
+	for _, u := range compared {
+		if !set[u.kind] {
+			out = append(out, fmt.Sprintf("%s: the shell kind %q is compared but no page is ever opened with it, so this branch never runs. Fix the spelling, or open the page with m.open(%q, ...). Kinds that exist: %s",
+				fset.Position(u.pos), u.kind, u.kind, strings.Join(known, ", ")))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestShellKindsAreOnlyComparedIfSomePageIsOpenedWithThem(t *testing.T) {
+	fset := token.NewFileSet()
+	files := map[string]*ast.File{}
+	for path := range goFiles(t) {
+		f, err := parser.ParseFile(fset, filepath.Join("..", path), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = f
+	}
+	for _, msg := range shellKindsNeverOpened(fset, files) {
+		t.Error(msg)
+	}
+}
+
+// The checker is shown against the mistake it exists for: a comparison with a
+// misspelled kind.
+func TestShellKindCheckerCatchesATypo(t *testing.T) {
+	check := func(src string) []string {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "x.go", "package p\n"+src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return shellKindsNeverOpened(fset, map[string]*ast.File{"cli/x.go": f})
+	}
+	opens := `func (m *shellModel) a() { m.open("kindle-confirm", nil) }
+`
+	if got := check(opens + `func (m shellModel) b() bool { return m.kind == "kindel-confirm" }`); len(got) != 1 {
+		t.Fatalf("a misspelled comparison was not reported: %v", got)
+	}
+	if got := check(opens + `func (m shellModel) b() string { switch m.kind { case "kindel-confirm": return "x" }; return "" }`); len(got) != 1 {
+		t.Fatalf("a misspelled switch case was not reported: %v", got)
+	}
+	if got := check(opens + `func (m shellModel) b() bool { return m.kind == "kindle-confirm" || m.kind == "" }`); len(got) != 0 {
+		t.Fatalf("a correct comparison was reported: %v", got)
+	}
+	if got := check(`func (m *shellModel) a() { m.kind = "info" }
+func (m shellModel) b() bool { return m.kind == "info" }`); len(got) != 0 {
+		t.Fatalf("a kind set by assignment was reported: %v", got)
+	}
+}
+
+// savedConfigReadWithoutItsError reports each call that reads config.json and
+// throws the error away. The caller then rewrites the file from a zero Config,
+// which erased the trusted mirrors and the remembered email whenever the file
+// was unreadable. config.UpdateConfig reads, changes and writes in one place
+// and refuses to overwrite a file it could not read.
+func savedConfigReadWithoutItsError(fset *token.FileSet, f *ast.File) []string {
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) != 2 {
+			return true
+		}
+		call, ok := assign.Rhs[0].(*ast.CallExpr)
+		if !ok || !isSelector(call.Fun, "config", "LoadConfig") {
+			return true
+		}
+		if id, ok := assign.Lhs[1].(*ast.Ident); ok && id.Name == "_" {
+			out = append(out, fmt.Sprintf("%s: config.LoadConfig's error is discarded, so a rewrite starts from an empty Config and erases the rest of config.json. Change the file with config.UpdateConfig, or handle the error and let only os.ErrNotExist start empty", fset.Position(assign.Pos())))
+		}
+		return true
+	})
+	return out
+}
+
+func TestSavedConfigIsNeverReadWithoutItsError(t *testing.T) {
+	fset := token.NewFileSet()
+	for path := range goFiles(t) {
+		f, err := parser.ParseFile(fset, filepath.Join("..", path), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range savedConfigReadWithoutItsError(fset, f) {
+			t.Error(msg)
+		}
+	}
+}
+
+func TestSavedConfigCheckerCatchesTheOriginalMistake(t *testing.T) {
+	check := func(src string) []string {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "x.go", "package p\n"+src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return savedConfigReadWithoutItsError(fset, f)
+	}
+	bad := `func f() { cfg, _ := config.LoadConfig(); cfg.Theme = "x"; config.SaveConfig(cfg) }`
+	if got := check(bad); len(got) != 1 {
+		t.Fatalf("the discarded error was not reported: %v", got)
+	}
+	good := `func f() error { cfg, err := config.LoadConfig(); if err != nil { return err }; _ = cfg; return nil }`
+	if got := check(good); len(got) != 0 {
+		t.Fatalf("a handled error was reported: %v", got)
+	}
+}
+
+// homeDirWithoutItsError reports each os.UserHomeDir call that throws the
+// error away. An unset HOME then gives "", filepath.Join("", ".config", ...)
+// is a relative path, and a login was saved into, and read back from, the
+// directory the process started in. internal/config.file returns the error.
+func homeDirWithoutItsError(fset *token.FileSet, f *ast.File) []string {
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) != 2 {
+			return true
+		}
+		call, ok := assign.Rhs[0].(*ast.CallExpr)
+		if !ok || !isSelector(call.Fun, "os", "UserHomeDir") {
+			return true
+		}
+		if id, ok := assign.Lhs[1].(*ast.Ident); ok && id.Name == "_" {
+			out = append(out, fmt.Sprintf("%s: os.UserHomeDir's error is discarded, so an unset HOME yields a relative path in the working directory. Return the error, or locate the file with the helper in internal/config/paths.go", fset.Position(assign.Pos())))
+		}
+		return true
+	})
+	return out
+}
+
+func TestHomeDirIsNeverUsedWithoutItsError(t *testing.T) {
+	fset := token.NewFileSet()
+	for path := range goFiles(t) {
+		f, err := parser.ParseFile(fset, filepath.Join("..", path), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range homeDirWithoutItsError(fset, f) {
+			t.Error(msg)
+		}
+	}
+}
+
+func TestHomeDirCheckerCatchesTheOriginalMistake(t *testing.T) {
+	check := func(src string) []string {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "x.go", "package p\n"+src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return homeDirWithoutItsError(fset, f)
+	}
+	bad := `func f() string { home, _ := os.UserHomeDir(); return filepath.Join(home, ".config") }`
+	if got := check(bad); len(got) != 1 {
+		t.Fatalf("the discarded error was not reported: %v", got)
+	}
+	good := `func f() (string, error) { home, err := os.UserHomeDir(); if err != nil { return "", err }; return home, nil }`
+	if got := check(good); len(got) != 0 {
+		t.Fatalf("a handled error was reported: %v", got)
 	}
 }

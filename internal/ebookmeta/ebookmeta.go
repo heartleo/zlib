@@ -37,6 +37,9 @@ var (
 	ErrEncrypted = errors.New("e-book is encrypted")
 	// ErrNoCover means the book has no embedded cover.
 	ErrNoCover = errors.New("e-book has no cover")
+	// ErrUnrepresentable means a value has characters the file's own character
+	// set cannot hold, so writing it would silently replace them.
+	ErrUnrepresentable = errors.New("text has characters this e-book's character set cannot store")
 )
 
 // maxPartSize caps any single part (an OPF, an XML document, a cover) that

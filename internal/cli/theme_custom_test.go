@@ -103,7 +103,11 @@ func TestCustomThemeValidationAndCancel(t *testing.T) {
 	if m.mode != "" || isSelectableTheme("my-theme") {
 		t.Fatal("cancel wrote a custom theme")
 	}
-	if _, err := os.Stat(customThemePath("my-theme")); !os.IsNotExist(err) {
+	path, err := customThemePath("my-theme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("cancel left a theme file: %v", err)
 	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})

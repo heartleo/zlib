@@ -23,12 +23,30 @@ type customThemeFile struct {
 var themeNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 var themeColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-func customThemeDir() string { return filepath.Join(filepath.Dir(config.ConfigPath()), "themes") }
+// customThemeDir fails without a home directory instead of falling back to a
+// path relative to the working directory.
+func customThemeDir() (string, error) {
+	dir, err := config.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "themes"), nil
+}
 
-func customThemePath(name string) string { return filepath.Join(customThemeDir(), name+".json") }
+func customThemePath(name string) (string, error) {
+	dir, err := customThemeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name+".json"), nil
+}
 
 func customThemeNames() []string {
-	entries, err := os.ReadDir(customThemeDir())
+	dir, err := customThemeDir()
+	if err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
@@ -52,7 +70,11 @@ func validateCustomThemeName(name string) error {
 	if slices.Contains(themeOrder, name) {
 		return fmt.Errorf("%s is a built-in theme", name)
 	}
-	if _, err := os.Stat(customThemePath(name)); err == nil {
+	path, err := customThemePath(name)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s already exists", name)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -113,7 +135,11 @@ func readCustomThemeFile(name string) (customThemeFile, error) {
 	if !themeNamePattern.MatchString(name) || slices.Contains(themeOrder, name) {
 		return customThemeFile{}, fmt.Errorf("invalid custom theme %q", name)
 	}
-	data, err := os.ReadFile(customThemePath(name))
+	path, err := customThemePath(name)
+	if err != nil {
+		return customThemeFile{}, err
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return customThemeFile{}, err
 	}
@@ -134,20 +160,21 @@ func saveCustomTheme(name, base string, palette Theme) error {
 	if _, err := paletteFromColors(themes[base], themeColors(palette)); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(customThemeDir(), 0o700); err != nil {
+	dir, err := customThemeDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(customThemeFile{Base: base, Colors: themeColors(palette)}, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := customThemePath(name)
-	if _, err := os.Stat(path); err == nil {
-		return os.WriteFile(path, data, 0o600)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	temp, err := os.CreateTemp(customThemeDir(), ".theme-*")
+	path := filepath.Join(dir, name+".json")
+	// Always through a temporary file and a rename, so editing an existing
+	// theme cannot leave a half-written one if the process dies mid-write.
+	temp, err := os.CreateTemp(dir, ".theme-*")
 	if err != nil {
 		return err
 	}

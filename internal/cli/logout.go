@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"os"
 
 	"charm.land/lipgloss/v2"
@@ -26,10 +25,4 @@ var logoutCmd = &cobra.Command{
 	},
 }
 
-func clearSavedSession() (bool, error) {
-	err := os.Remove(config.SessionPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil, err
-}
+func clearSavedSession() (bool, error) { return config.RemoveSession() }

@@ -57,6 +57,15 @@ func openFB2(src io.ReaderAt, size int64) (*fb2Book, error) {
 		return p == fb2Root || p == fb2Desc || strings.HasPrefix(p, fb2Desc+"/") || p == fb2Binary
 	}
 	keep := func(p string) bool { return p != fb2Root && p != fb2Desc }
+	data, err := xmlToUTF8(data)
+	if err != nil {
+		return nil, err
+	}
+	// The writer inserts into these two sections, so they need a closing tag.
+	data, err = openEmptyElements(data, func(p string) bool { return p == fb2TitleInfo || p == fb2Publish })
+	if err != nil {
+		return nil, err
+	}
 	doc, err := indexXML(data, record, keep)
 	if err != nil {
 		return nil, err

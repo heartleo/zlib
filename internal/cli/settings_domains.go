@@ -66,7 +66,7 @@ func isUserMirror(origin string) bool {
 // usableOrigin is the trusted origin a check ended on, which is what gets
 // saved: a redirector is usable through its trusted target.
 func usableOrigin(check zlib.DomainCheck) (string, bool) {
-	if check.Status != zlib.DomainStatusHealthy {
+	if check.Status != zlib.DomainStatusHealthy || !check.ZLibEAPI {
 		return "", false
 	}
 	final, err := url.Parse(check.FinalURL)
@@ -432,6 +432,11 @@ func (m settingsModel) domainView(w, h int) tea.View {
 			}
 		}
 		status = fmt.Sprintf("%s Checking domains… %d of %d", m.spinner.View(), checked, len(m.domains))
+		if m.message != "" {
+			// The reply to a key pressed during the check, such as why a row
+			// cannot be removed, would otherwise never appear.
+			status += " · " + m.message
+		}
 	}
 	controls := []keys.Binding{uiKey("esc", "back"), uiKey("enter", "use"), uiKey("a", "add mirror"), uiKey("d", "remove"), uiKey("r", "check again")}
 	v := screenView(w, h, "Settings / Domains", subtitle, strings.Join(lines, "\n"), status, controls...)

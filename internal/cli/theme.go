@@ -122,6 +122,12 @@ func isSelectableTheme(name string) bool {
 	return ok
 }
 
+// saveTheme stores the chosen theme and leaves the rest of config.json as it
+// was, or fails when that file cannot be read.
+func saveTheme(name string) error {
+	return config.UpdateConfig(func(c *config.Config) { c.Theme = name })
+}
+
 var themeCmd = &cobra.Command{
 	Use:   "theme [name]",
 	Short: "Choose or set a color theme",
@@ -154,9 +160,7 @@ var themeCmd = &cobra.Command{
 			return fmt.Errorf("unknown theme %q, available: %s", name, strings.Join(selectableThemes(), ", "))
 		}
 
-		cfg, _ := config.LoadConfig()
-		cfg.Theme = name
-		if err := config.SaveConfig(cfg); err != nil {
+		if err := saveTheme(name); err != nil {
 			return fmt.Errorf("failed to save theme: %w", err)
 		}
 

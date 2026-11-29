@@ -1,6 +1,7 @@
 package zlib
 
 import (
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -24,6 +25,9 @@ type Client struct {
 	domain     string
 	// coverCacheDir holds validated cover bytes; empty disables the disk cache.
 	coverCacheDir string
+	// coverRT is the transport covers use, built on first use from httpClient's.
+	coverRT     http.RoundTripper
+	coverRTOnce sync.Once
 	// cookiesMu guards cookies shared by concurrent book-detail requests.
 	cookiesMu sync.RWMutex
 	cookies   map[string]string
@@ -102,6 +106,10 @@ func WithProxy(proxyURL string) ClientOption {
 		}
 		u, err := url.Parse(proxyURL)
 		if err != nil {
+			// Skipping the option would send every request directly, which is
+			// the opposite of what a proxy setting asks for. The parse error
+			// is dropped because it repeats the URL, credentials included.
+			c.httpClient.Transport = badProxyTransport{}
 			return
 		}
 		if defaultTransport, ok := http.DefaultTransport.(*http.Transport); ok {
@@ -112,6 +120,14 @@ func WithProxy(proxyURL string) ClientOption {
 		}
 		c.httpClient.Transport = &http.Transport{Proxy: http.ProxyURL(u)}
 	}
+}
+
+// badProxyTransport refuses every request, so an unusable proxy setting stops
+// traffic instead of letting it bypass the proxy.
+type badProxyTransport struct{}
+
+func (badProxyTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("the proxy URL is not valid; fix the proxy setting (for example http://127.0.0.1:7890)")
 }
 
 func WithOnion(proxyURL string) ClientOption {
@@ -163,13 +179,22 @@ func (c *Client) SetDomain(domain string) {
 		return
 	}
 
-	var httpCookies []*http.Cookie
-	for k, v := range c.cookieSnapshot() {
-		httpCookies = append(httpCookies, &http.Cookie{Name: k, Value: v})
+	if cookies := c.cookieSnapshot(); len(cookies) > 0 {
+		c.httpClient.Jar.SetCookies(u, sessionCookies(u, cookies))
 	}
-	if len(httpCookies) > 0 {
-		c.httpClient.Jar.SetCookies(u, httpCookies)
+}
+
+// sessionCookies builds the jar entries for u. Secure keeps the jar from
+// replaying an HTTPS session over plain HTTP, for example after a redirect
+// that downgrades the scheme, so every path that fills the jar goes through
+// here and none can forget it.
+func sessionCookies(u *url.URL, cookies map[string]string) []*http.Cookie {
+	secure := u != nil && u.Scheme == "https"
+	out := make([]*http.Cookie, 0, len(cookies))
+	for k, v := range cookies {
+		out = append(out, &http.Cookie{Name: k, Value: v, Secure: secure})
 	}
+	return out
 }
 
 // cookieSnapshot returns a copy of the cookie map safe to range over while
@@ -198,14 +223,7 @@ func (c *Client) SetCookies(cookies map[string]string) {
 	c.cookiesMu.Unlock()
 
 	u, _ := url.Parse(c.domain)
-	// Secure keeps the jar from replaying an HTTPS session over plain HTTP,
-	// for example after a redirect that downgrades the scheme.
-	secure := u != nil && u.Scheme == "https"
-	var httpCookies []*http.Cookie
-	for k, v := range cookies {
-		httpCookies = append(httpCookies, &http.Cookie{Name: k, Value: v, Secure: secure})
-	}
-	c.httpClient.Jar.SetCookies(u, httpCookies)
+	c.httpClient.Jar.SetCookies(u, sessionCookies(u, cookies))
 }
 
 func isChallengePage(html string) bool {

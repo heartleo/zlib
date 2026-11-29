@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -235,6 +236,14 @@ func kindleSettingValues(cfg zlib.KindleConfig) []settingValue {
 			values[i].Source = "Default"
 		}
 	}
+	// A reset, or saving any other row, writes these two defaults into the file
+	// so it validates. They are still the defaults.
+	if cfg.SMTPHost == defaultKindleSMTPHost {
+		values[2].Source = "Default"
+	}
+	if cfg.SMTPPort == defaultKindleSMTPPort {
+		values[3].Source = "Default"
+	}
 	return values
 }
 
@@ -389,6 +398,19 @@ func (m *settingsModel) back() {
 	default:
 		m.page = "home"
 	}
+}
+
+// stopTest ends the running proxy test and stays on the page. The busy view
+// shows only a spinner, so Esc there must not open the discard dialog, which
+// would be invisible while it still took the next keys.
+func (m *settingsModel) stopTest() {
+	if m.cancel != nil {
+		m.cancel()
+		m.cancel = nil
+	}
+	m.generation++
+	m.busy = false
+	m.message = "Test stopped"
 }
 
 func (m *settingsModel) probe(proxy string, page string) tea.Cmd {
@@ -561,6 +583,12 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case settingsWeReadNameMsg:
 		_ = m.reload()
+		// A logout elsewhere leaves the account page with fewer actions than
+		// the cursor was on. Only this page's cursor indexes rows(); other pages
+		// keep theirs, since save() reloads while an editor is open.
+		if m.page == "weread-account" {
+			m.cursor = max(0, min(m.cursor, len(m.rows())-1))
+		}
 		return m, nil
 	case settingsWeReadTestMsg:
 		if msg.generation != m.generation {
@@ -603,7 +631,11 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy = false
 		m.cancel = nil
 		available := 0
-		for _, check := range msg.checks {
+		for domain, check := range msg.checks {
+			// A mirror removed while the check ran still has a result.
+			if m.probeReturn != "edit" && !slices.Contains(m.domains, domain) {
+				continue
+			}
 			if _, ok := usableOrigin(check); ok {
 				available++
 			}
@@ -669,6 +701,10 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 			if m.page == "edit" && m.input.Value() != m.original {
+				if m.busy {
+					m.stopTest()
+					return m, nil
+				}
 				m.discard = true
 				m.discardFocused = false
 				return m, nil
@@ -815,7 +851,7 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			switch m.page {
-			case "home", "network", "download", "kindle", "weread", "metadata":
+			case "home", "network", "download", "search", "kindle", "weread", "metadata":
 				keys := settingsPageKeys(m.page)
 				if m.cursor >= len(keys) {
 					return m, nil
@@ -847,6 +883,13 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if isSecretSetting(m.key) && m.input.Value() != before {
 			m.resetSecret = false // a paste replaces a pending removal too
 		}
+		return m, cmd
+	}
+	if m.page == "mirror" && !m.busy {
+		// Keys were handled above; anything else, a paste included, belongs to
+		// the address field just as it does on the edit page.
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
 		return m, cmd
 	}
 	return m, nil
@@ -974,7 +1017,11 @@ func (m settingsModel) View() tea.View {
 	}
 	titles := map[string]string{"home": "Settings", "network": "Settings / Network", "download": "Settings / Downloads", "search": "Settings / Search", "kindle": "Settings / Kindle", "weread": "Settings / WeRead", "metadata": "Settings / Metadata", "weread-account": "Settings / WeRead account", "browse": "Settings / Choose directory", "edit": "Settings / Edit"}
 	if m.busy {
-		return screenView(w, h, titles[m.page], "", m.spinner.View(), "", uiKey("esc", "back"))
+		action := "back"
+		if m.page == "edit" && m.input.Value() != m.original {
+			action = "stop"
+		}
+		return screenView(w, h, titles[m.page], "", m.spinner.View(), "", uiKey("esc", action))
 	}
 	subtitle := ""
 	status := m.message

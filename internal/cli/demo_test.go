@@ -274,6 +274,7 @@ func TestDemo(t *testing.T) {
 			Status:     zlib.DomainStatusHealthy,
 			HTTPStatus: http.StatusOK,
 			FinalURL:   "https://z-lib.gd/eapi/info/domains",
+			ZLibEAPI:   true,
 		}}
 	}
 	defer func() { probeAvailableDomains = prevProbe }()

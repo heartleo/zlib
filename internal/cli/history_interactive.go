@@ -355,7 +355,11 @@ func (m historySelectModel) View() tea.View {
 		if m.state == historyStateDeleting {
 			lines[len(lines)-1] = m.spinner.View()
 		} else {
-			lines[1] = bookCell(m.deleteError.Error())
+			// A terminal too small for the list leaves a single line, which
+			// the footer then takes.
+			if len(lines) > 2 {
+				lines[1] = bookCell(m.deleteError.Error())
+			}
 			lines[len(lines)-1] = muted.Render("Delete failed · d retry · " + list.exitHint())
 		}
 		v.Content = strings.Join(lines, "\n")

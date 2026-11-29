@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"github.com/heartleo/zlib/internal/weread"
@@ -13,15 +12,16 @@ import (
 var wereadMu sync.Mutex
 
 // WeReadPath is where WeRead credentials are saved.
-func WeReadPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "zlib", "weread.json")
-}
+func WeReadPath() string { return shownPath("weread.json") }
 
 // LoadWeRead returns the saved WeRead credentials. A missing file reports
 // weread.ErrNotLoggedIn.
 func LoadWeRead() (weread.Credentials, error) {
-	data, err := os.ReadFile(WeReadPath())
+	path, err := file("weread.json")
+	if err != nil {
+		return weread.Credentials{}, err
+	}
+	data, err := readFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return weread.Credentials{}, weread.ErrNotLoggedIn
 	}
@@ -56,8 +56,16 @@ func WeReadSaver(expected weread.Credentials) func(weread.Credentials) error {
 		if err != nil {
 			return err
 		}
-		if current != expected {
+		// The nickname is display text another command may refresh at any
+		// time. Comparing it would reject a token refresh whose tokens are the
+		// only valid ones, so the account and its tokens are what must match.
+		sameLogin := current
+		sameLogin.Name = expected.Name
+		if sameLogin != expected {
 			return errors.New("WeRead login changed; retry with the current account")
+		}
+		if next.Name == expected.Name {
+			next.Name = current.Name // this save did not touch it: keep the newer one
 		}
 		if err := saveWeRead(next); err != nil {
 			return err
@@ -68,29 +76,15 @@ func WeReadSaver(expected weread.Credentials) func(weread.Credentials) error {
 }
 
 func saveWeRead(creds weread.Credentials) error {
-	path := WeReadPath()
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(creds, "", "  ")
 	if err != nil {
 		return err
 	}
-	// CreateTemp opens the file with mode 0600.
-	tmp, err := os.CreateTemp(dir, ".weread-*.json")
+	path, err := file("weread.json")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return writeFileAtomic(path, data)
 }
 
 // RemoveWeRead deletes the saved credentials and reports whether a file
@@ -98,7 +92,11 @@ func saveWeRead(creds weread.Credentials) error {
 func RemoveWeRead() (bool, error) {
 	wereadMu.Lock()
 	defer wereadMu.Unlock()
-	err := os.Remove(WeReadPath())
+	path, err := file("weread.json")
+	if err != nil {
+		return false, err
+	}
+	err = removeFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}

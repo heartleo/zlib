@@ -197,8 +197,8 @@ zlib mirrors remove libb.la
 `add` first checks that `https://<domain>/eapi/info/domains` answers as Z-Library
 on that same host; a domain that redirects elsewhere is refused, so add its
 target instead. It then shows what is at stake (your `remix_userid` and
-`remix_userkey` go to that host) and asks you to confirm. Off a terminal, pass
-`--yes` after reviewing the domain. A mirror is trusted as that exact host only,
+`remix_userkey` go to that host) and asks you to confirm. Off a terminal, or with
+`--json`, which never prompts, pass `--yes` after reviewing the domain. A mirror is trusted as that exact host only,
 not its subdomains. Only HTTPS hosts on the default port are accepted.
 
 Mirrors are stored as `user_mirrors` in `config.json`. Removing a mirror does not
