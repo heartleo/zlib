@@ -177,6 +177,12 @@ func (u releaseUpdater) update(ctx context.Context, executable, currentVersion, 
 	if err := staged.Close(); err != nil {
 		return updateResult{}, err
 	}
+	// The swap is the commit point: before it a cancel leaves everything as it
+	// was, after it the new version is installed. Ctrl+C is reported as a
+	// cancel, so it must not be followed by an install.
+	if err := ctx.Err(); err != nil {
+		return updateResult{}, err
+	}
 	if err := replaceExecutable(staged.Name(), executable); err != nil {
 		return updateResult{}, err
 	}
