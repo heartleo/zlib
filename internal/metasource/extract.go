@@ -43,6 +43,9 @@ type Extraction struct {
 	// AltTitle is the other title, when the name and the file offer two that
 	// differ: the one the query did not use.
 	AltTitle string
+	// altEdited is true when AltTitle is one the user typed, so that switching
+	// back to it restores that, instead of re-deriving it from the file.
+	altEdited bool
 	// ISBNFrom says where each of Query.ISBNs came from, in the same order:
 	// "embedded", "recorded by a download", "copyright page", "download
 	// record" or "file name".
@@ -228,8 +231,14 @@ func (x Extraction) UseOtherTitle() Extraction {
 	if x.AltTitle == "" {
 		return x
 	}
+	wasEdited := x.TitleFrom == "edited"
 	x.Query.Title, x.AltTitle = x.AltTitle, x.Query.Title
+	backToEdited := x.altEdited
+	x.altEdited = wasEdited
 	switch {
+	case backToEdited:
+		// What the user typed is theirs, not a guess.
+		x.TitleFrom, x.Query.TitleGuessed = "edited", false
 	case sameFolded(x.Query.Title, x.Embedded.Title):
 		x.TitleFrom, x.Query.TitleGuessed = "embedded", false
 	default:
