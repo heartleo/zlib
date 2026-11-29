@@ -552,8 +552,11 @@ func buildMCPEdit(in mcpEditMetadataInput, cur *ebookmeta.Metadata, format ebook
 			return req, fmt.Errorf("clear: %q is not a field of this file (use title_sort, authors, author_sort, series, publisher, published, languages, tags, rating, description or identifier:<scheme>)", name)
 		}
 		old := metasource.FileValue(cur, f)
-		if strings.HasPrefix(string(f), "identifier:") {
-			old = cur.Identifier(strings.TrimPrefix(string(f), "identifier:"))
+		if scheme, ok := strings.CutPrefix(string(f), "identifier:"); ok {
+			if scheme == cur.UniqueScheme && cur.Identifier(scheme) != "" {
+				return req, fmt.Errorf("clear: %s is this EPUB's unique identifier, which it must keep; set another value with identifiers instead", name)
+			}
+			old = cur.Identifier(scheme)
 		}
 		if old == "" {
 			continue // already empty: nothing to do
@@ -715,7 +718,10 @@ func mcpRenameName(in mcpEditMetadataInput, path string, cur, predicted *ebookme
 		return name, nil
 	}
 	title, authors := predicted.Title, predicted.Authors
-	if in.Title == "" && len(in.Authors) == 0 {
+	// A call that clears the authors writes none, but the file must not keep
+	// them in its name: the lookup fallback reads the metadata from before it.
+	clearsNames := slices.Contains(in.Clear, "authors") || slices.Contains(in.Clear, "title")
+	if in.Title == "" && len(in.Authors) == 0 && !clearsNames {
 		q := metasource.Extract(filepath.Base(path), cur, nil, metasource.Hint{NameLayout: metaNameLayout()}).Query
 		title, authors = q.Title, q.Authors
 	}
