@@ -315,14 +315,17 @@ type downloadModel struct {
 	savedPath      string
 	savedSize      int64
 	stayOnComplete bool
-	completeOffset int
-	completeAction int
-	sendToKindle   bool
-	autoKindle     bool // explicit list shortcut; skip directory and send dialogs
-	sendToWeRead   bool
-	fixMetadata    bool
-	noEmbed        bool          // --no-embed: leave the file's ISBN alone
-	embedded       *embeddedISBN // what the download recorded in the file
+	// cancelledBeforeSaved is set when the file arrived after the user pressed
+	// Esc. It is on disk although the page was cancelled.
+	cancelledBeforeSaved bool
+	completeOffset       int
+	completeAction       int
+	sendToKindle         bool
+	autoKindle           bool // explicit list shortcut; skip directory and send dialogs
+	sendToWeRead         bool
+	fixMetadata          bool
+	noEmbed              bool          // --no-embed: leave the file's ISBN alone
+	embedded             *embeddedISBN // what the download recorded in the file
 	// book is the Z-Library record fetched before the download; its ISBN
 	// seeds the metadata lookup. Empty for a direct URL.
 	book zlib.Book
@@ -515,6 +518,7 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(progressCmd, waitForMsg(m.downloadCh))
 
 	case downloadDoneMsg:
+		m.cancelledBeforeSaved = m.state == stateCancelled
 		m.savedPath = msg.path
 		if path, err := filepath.Abs(msg.path); err == nil {
 			m.savedPath = path

@@ -62,6 +62,20 @@ func (d *bookDetailState) fetch(client *zlib.Client, ref string) tea.Cmd {
 	}
 }
 
+// adopt records a result that arrived after its page was left. Results are
+// keyed by book or URL, so they are as valid late as on time; the spinner
+// clock is only released, since the tick that would have advanced it is gone.
+func (d *bookDetailState) adopt(msg tea.Msg) {
+	switch msg := msg.(type) {
+	case bookDetailResultMsg:
+		d.store(msg)
+	case bookCoverResultMsg:
+		d.storeCover(msg)
+	case coverTickMsg:
+		d.coverTicking = false
+	}
+}
+
 func (d *bookDetailState) store(msg bookDetailResultMsg) {
 	delete(d.pending, msg.ref)
 	if d.cache == nil {
