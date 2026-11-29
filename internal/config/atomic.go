@@ -93,3 +93,16 @@ func readFile(path string) ([]byte, error) {
 	})
 	return data, err
 }
+
+// removeFileWith deletes path with remove, waiting out a transient Windows file
+// lock. Go opens files without FILE_SHARE_DELETE, so deleting one that another
+// process is reading fails there with a sharing violation. The platform comes in
+// as an argument so the retry is tested on every system.
+func removeFileWith(goos, path string, remove func(string) error) error {
+	return retryFileLock(goos, func() error { return remove(path) })
+}
+
+// removeFile is os.Remove that waits out a transient Windows file lock.
+func removeFile(path string) error {
+	return removeFileWith(runtime.GOOS, path, os.Remove)
+}

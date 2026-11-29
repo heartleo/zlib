@@ -35,7 +35,7 @@ func RemoveSession() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	err = os.Remove(path)
+	err = removeFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}

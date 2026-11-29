@@ -52,3 +52,41 @@ func TestTransientFileLocksAreRetriedOnlyOnWindows(t *testing.T) {
 		}
 	})
 }
+
+// Logout deletes the session while another process may be reading it, and on
+// Windows that delete fails with the same transient lock as a save. It has to
+// wait it out too, and still tell a file that was never there from one removed.
+func TestRemovingASavedFileWaitsOutAWindowsLock(t *testing.T) {
+	lock := &os.PathError{Op: "remove", Path: "session.json", Err: syscall.Errno(32)}
+	calls := 0
+	flaky := func(string) error {
+		calls++
+		if calls < 3 {
+			return lock
+		}
+		return nil
+	}
+	if err := removeFileWith("windows", "session.json", flaky); err != nil || calls != 3 {
+		t.Fatalf("err = %v after %d calls, want success on the third", err, calls)
+	}
+	calls = 0
+	if err := removeFileWith("linux", "session.json", flaky); !errors.Is(err, lock) || calls != 1 {
+		t.Fatalf("on linux: err = %v after %d calls, want the first error untouched", err, calls)
+	}
+}
+
+func TestRemoveSessionAndWeReadReportWhetherAFileExisted(t *testing.T) {
+	useTempHome(t)
+	if removed, err := RemoveSession(); err != nil || removed {
+		t.Fatalf("RemoveSession() with no file = %v, %v; want false, nil", removed, err)
+	}
+	if err := SaveSession(Session{Domain: "example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := RemoveSession(); err != nil || !removed {
+		t.Fatalf("RemoveSession() = %v, %v; want true, nil", removed, err)
+	}
+	if removed, err := RemoveWeRead(); err != nil || removed {
+		t.Fatalf("RemoveWeRead() with no file = %v, %v; want false, nil", removed, err)
+	}
+}
