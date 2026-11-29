@@ -674,9 +674,13 @@ func (m downloadModel) viewContent() string {
 		out := fmt.Sprintf("  Downloading: %s\n  %s %s\n  %s\n",
 			m.bookName, bar, m.percentLabel(), colorFaint(m.transferDetail()))
 		if m.state == stateCancelled {
-			out += fmt.Sprintf("\n  %s %s\n",
-				colorRed(symbolError),
-				colorRed("Download cancelled (incomplete file removed)"))
+			// Cancelling removes a partial file. Once every byte has arrived the
+			// file is renamed into place, and nothing removes it after that.
+			note := "Download cancelled (incomplete file removed)"
+			if m.total > 0 && m.written >= m.total {
+				note = "Download cancelled after the file finished; it may already be saved"
+			}
+			out += fmt.Sprintf("\n  %s %s\n", colorRed(symbolError), colorRed(note))
 		}
 		return out
 	}
