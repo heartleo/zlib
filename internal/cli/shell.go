@@ -938,12 +938,11 @@ func (m *shellModel) completed() tea.Cmd {
 		return nil
 	case themePickerModel:
 		if page.accepted {
-			cfg, _ := config.LoadConfig()
-			cfg.Theme = page.selected()
-			if err := config.SaveConfig(cfg); err != nil {
+			name := page.selected()
+			if err := saveTheme(name); err != nil {
 				m.setError(err.Error())
 			} else {
-				m.setSuccess("Theme saved: " + cfg.Theme)
+				m.setSuccess("Theme saved: " + name)
 			}
 			resolveTheme()
 		}

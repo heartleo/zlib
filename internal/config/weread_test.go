@@ -47,3 +47,46 @@ func TestWeReadSaverRejectsStaleLogin(t *testing.T) {
 		})
 	}
 }
+
+// The nickname is for display only. Another command refreshing it between this
+// client's load and its token refresh must not make the refresh fail: the
+// rotated tokens are the only valid ones, and losing them logs the user out.
+// Tokens, and the account itself, are still compared.
+func TestWeReadSaverIgnoresADisplayNameChangedMeanwhile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	old := weread.Credentials{VID: "1", AccessToken: "a0", RefreshToken: "r0", DeviceID: "d"}
+	if err := SaveWeRead(old); err != nil {
+		t.Fatal(err)
+	}
+	save := WeReadSaver(old)
+
+	renamed := old
+	renamed.Name = "Reader"
+	if err := SaveWeRead(renamed); err != nil {
+		t.Fatal(err)
+	}
+
+	next := old
+	next.AccessToken, next.RefreshToken = "a1", "r1"
+	if err := save(next); err != nil {
+		t.Fatalf("a refresh failed because the nickname changed: %v", err)
+	}
+	got, err := LoadWeRead()
+	if err != nil || got.RefreshToken != "r1" || got.Name != "Reader" {
+		t.Fatalf("saved login = %+v, %v; want the new tokens and the other command's nickname", got, err)
+	}
+
+	// A changed token still means someone else refreshed: stale.
+	other := got
+	other.RefreshToken = "r2"
+	if err := SaveWeRead(other); err != nil {
+		t.Fatal(err)
+	}
+	stale := got
+	stale.AccessToken = "a3"
+	if err := save(stale); err == nil {
+		t.Fatal("a save over another process's token refresh succeeded")
+	}
+}
