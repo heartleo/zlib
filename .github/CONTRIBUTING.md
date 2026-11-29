@@ -148,6 +148,7 @@ The checks in `internal/guard` run with `go test ./...` and so in `make check`:
 | `TestThirdPartyPackagesCannotSeeTheSession` | A catalogue, AI or WeRead package that imports the client or session store can leak a credential |
 | `TestShellKindsAreOnlyComparedIfSomePageIsOpenedWithThem` | A misspelled shell kind in a comparison never matches, so the branch it guards is dead and nothing says so |
 | `TestSavedConfigIsNeverReadWithoutItsError` | Rewriting config.json after discarding the read error starts from an empty config and erases the trusted mirrors |
+| `TestHomeDirIsNeverUsedWithoutItsError` | An unset HOME turns the config path into a relative one, so a login is saved to and read from the working directory |
 
 To exempt a case, add it to the allowlist in the test with the reason, in the
 same pull request that needs it.

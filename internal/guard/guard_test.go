@@ -498,3 +498,58 @@ func TestSavedConfigCheckerCatchesTheOriginalMistake(t *testing.T) {
 		t.Fatalf("a handled error was reported: %v", got)
 	}
 }
+
+// homeDirWithoutItsError reports each os.UserHomeDir call that throws the
+// error away. An unset HOME then gives "", filepath.Join("", ".config", ...)
+// is a relative path, and a login was saved into, and read back from, the
+// directory the process started in. internal/config.file returns the error.
+func homeDirWithoutItsError(fset *token.FileSet, f *ast.File) []string {
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) != 2 {
+			return true
+		}
+		call, ok := assign.Rhs[0].(*ast.CallExpr)
+		if !ok || !isSelector(call.Fun, "os", "UserHomeDir") {
+			return true
+		}
+		if id, ok := assign.Lhs[1].(*ast.Ident); ok && id.Name == "_" {
+			out = append(out, fmt.Sprintf("%s: os.UserHomeDir's error is discarded, so an unset HOME yields a relative path in the working directory. Return the error, or locate the file with the helper in internal/config/paths.go", fset.Position(assign.Pos())))
+		}
+		return true
+	})
+	return out
+}
+
+func TestHomeDirIsNeverUsedWithoutItsError(t *testing.T) {
+	fset := token.NewFileSet()
+	for path := range goFiles(t) {
+		f, err := parser.ParseFile(fset, filepath.Join("..", path), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range homeDirWithoutItsError(fset, f) {
+			t.Error(msg)
+		}
+	}
+}
+
+func TestHomeDirCheckerCatchesTheOriginalMistake(t *testing.T) {
+	check := func(src string) []string {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "x.go", "package p\n"+src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return homeDirWithoutItsError(fset, f)
+	}
+	bad := `func f() string { home, _ := os.UserHomeDir(); return filepath.Join(home, ".config") }`
+	if got := check(bad); len(got) != 1 {
+		t.Fatalf("the discarded error was not reported: %v", got)
+	}
+	good := `func f() (string, error) { home, err := os.UserHomeDir(); if err != nil { return "", err }; return home, nil }`
+	if got := check(good); len(got) != 0 {
+		t.Fatalf("a handled error was reported: %v", got)
+	}
+}
