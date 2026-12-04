@@ -205,6 +205,7 @@ grok mcp add zlib -- zlib mcp
 | [Kindle](docs/kindle.md)            | SMTP 配置与发送                     |
 | [微信读书](docs/weread.md)          | 扫码登录与导入书架                  |
 | [MCP 服务](docs/mcp.md)             | `zlib mcp` 的客户端配置、参数和工具 |
+| [OPDS 目录](docs/opds.md)           | 在阅读器应用中浏览和下载            |
 | [排障指南](docs/troubleshooting.md) | 登录和网络问题                      |
 
 遇到问题请在 [Issues](https://github.com/heartleo/zlib/issues) 附上

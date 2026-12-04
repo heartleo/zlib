@@ -214,6 +214,7 @@ delivery, WeRead import and metadata editing. See [MCP server](docs/mcp.md) for 
 | [Kindle](docs/kindle.md)                   | SMTP setup and delivery                        |
 | [WeRead](docs/weread.md)                   | QR login and imports into WeRead               |
 | [MCP server](docs/mcp.md)                  | Client setup, flags, and tools for `zlib mcp`  |
+| [OPDS catalog](docs/opds.md)               | Browse and download from an e-reader app       |
 | [Troubleshooting](docs/troubleshooting.md) | Login and network problems                     |
 
 Report bugs in [Issues](https://github.com/heartleo/zlib/issues) with your

@@ -149,6 +149,15 @@ zlib meta book.epub -t "New Title" -a "Jane Doe & John Roe" --cover cover.jpg
 metadata inside a local file, offline; `--fetch` looks the book up online. See
 [E-book metadata](metadata.md).
 
+## OPDS catalog
+
+```sh
+zlib opds
+```
+
+`opds` serves search, feeds and downloads to e-reader apps over OPDS. See
+[OPDS catalog](opds.md).
+
 For interactive controls, see [Terminal interface](tui.md). For exact flags and
 defaults, run `zlib <command> --help`.
 
