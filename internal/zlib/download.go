@@ -93,15 +93,87 @@ func (c *Client) DownloadWithContext(ctx context.Context, downloadURL, destDir s
 	return result, err
 }
 
-func (c *Client) download(ctx context.Context, downloadURL, destDir string, progressFn func(written, total int64), stall *stallWatch) (DownloadResult, error) {
+// DownloadStream is a book file being read straight from the CDN, for callers
+// that pass the bytes on instead of saving them. Closing it releases the
+// connection and the stall timer; the caller must always Close it.
+type DownloadStream struct {
+	// Body yields the file. A read that stalls for downloadStallTimeout fails
+	// with ErrDownloadFailed.
+	Body io.ReadCloser
+	// Filename is the name the server gave the file, already sanitized.
+	Filename string
+	// ContentLength is the size in bytes, or -1 when the server did not say.
+	ContentLength int64
+	// ContentType is the media type the server declared, possibly empty.
+	ContentType string
+}
+
+// OpenDownload resolves downloadURL like DownloadWithContext (the EAPI file
+// hop, the credential-stripping redirect policy, retries, the web-page check)
+// but returns the open body instead of writing a file. ctx bounds the whole
+// stream, including reads after OpenDownload returns.
+func (c *Client) OpenDownload(ctx context.Context, downloadURL string) (*DownloadStream, error) {
+	if !c.loggedIn {
+		return nil, ErrNotLoggedIn
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	stall := &stallWatch{time.AfterFunc(downloadStallTimeout, func() { cancel(errDownloadStalled) })}
+	resp, filename, err := c.openFile(ctx, downloadURL, stall)
+	if err != nil {
+		stall.pause()
+		stalled := errors.Is(context.Cause(ctx), errDownloadStalled)
+		cancel(nil)
+		if stalled {
+			return nil, fmt.Errorf("%w: no data received for %s", ErrDownloadFailed, downloadStallTimeout)
+		}
+		return nil, err
+	}
+	return &DownloadStream{
+		Body:          &stallBody{body: resp.Body, ctx: ctx, cancel: cancel, stall: stall},
+		Filename:      filename,
+		ContentLength: resp.ContentLength,
+		ContentType:   resp.Header.Get("Content-Type"),
+	}, nil
+}
+
+// stallBody keeps the stall timer running while a stream is read and tears the
+// request down on Close.
+type stallBody struct {
+	body   io.ReadCloser
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	stall  *stallWatch
+}
+
+func (b *stallBody) Read(p []byte) (int, error) {
+	n, err := b.body.Read(p)
+	if n > 0 && err == nil {
+		b.stall.reset()
+	}
+	if err != nil && err != io.EOF && errors.Is(context.Cause(b.ctx), errDownloadStalled) {
+		err = fmt.Errorf("%w: no data received for %s", ErrDownloadFailed, downloadStallTimeout)
+	}
+	return n, err
+}
+
+func (b *stallBody) Close() error {
+	b.stall.pause()
+	err := b.body.Close()
+	b.cancel(nil)
+	return err
+}
+
+// openFile performs the request half of a download: it resolves the file link,
+// opens it and checks the answer is the book. The caller owns resp.Body.
+func (c *Client) openFile(ctx context.Context, downloadURL string, stall *stallWatch) (*http.Response, string, error) {
 	resolvedURL, err := c.resolveEAPIFileURL(ctx, downloadURL)
 	if err != nil {
-		return DownloadResult{}, err
+		return nil, "", err
 	}
 	downloadURL = resolvedURL
 
 	// Use a separate client with no timeout for downloads (CDN can be slow);
-	// DownloadWithContext bounds stalls instead of total duration.
+	// the stall timer bounds a silent connection instead of total duration.
 	dlClient := &http.Client{
 		Jar:           c.httpClient.Jar,
 		Transport:     c.httpClient.Transport,
@@ -110,18 +182,27 @@ func (c *Client) download(ctx context.Context, downloadURL, destDir string, prog
 
 	resp, err := c.openDownload(ctx, dlClient, downloadURL, stall)
 	if err != nil {
+		return nil, "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		drainAndClose(resp.Body)
+		return nil, "", fmt.Errorf("%w: HTTP %d", ErrDownloadFailed, resp.StatusCode)
+	}
+	filename := sanitizeFilename(filenameFromResponse(resp, downloadURL))
+	if err := rejectWebPage(resp, filename); err != nil {
+		_ = resp.Body.Close()
+		return nil, "", err
+	}
+	return resp, filename, nil
+}
+
+func (c *Client) download(ctx context.Context, downloadURL, destDir string, progressFn func(written, total int64), stall *stallWatch) (DownloadResult, error) {
+	resp, filename, err := c.openFile(ctx, downloadURL, stall)
+	if err != nil {
 		return DownloadResult{}, err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return DownloadResult{}, fmt.Errorf("%w: HTTP %d", ErrDownloadFailed, resp.StatusCode)
-	}
-
-	filename := sanitizeFilename(filenameFromResponse(resp, downloadURL))
-	if err := rejectWebPage(resp, filename); err != nil {
-		return DownloadResult{}, err
-	}
 	destPath := filepath.Join(destDir, filename)
 	written, err := saveDownload(resp, destPath, progressFn)
 	if err != nil {
