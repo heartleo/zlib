@@ -10,6 +10,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// configShort describes /config in the command palette and in `zlib --help`.
+// The settings pages list what can be changed, so it does not have to.
+const configShort = "View or edit settings"
+
 func settingsCommand(name, page, key, description string) *cobra.Command {
 	return &cobra.Command{Use: name, Short: description, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		store, err := newSettingsStore()
@@ -74,7 +78,7 @@ type settingsStart struct {
 func (m settingsStart) Init() tea.Cmd { return m.initial }
 
 func init() {
-	root := settingsCommand("config", "home", "", "View or edit network, download, search, Kindle, WeRead and metadata settings")
+	root := settingsCommand("config", "home", "", configShort)
 	root.PersistentFlags().Bool("json", false, "Print settings and their sources as JSON")
 	network := settingsCommand("network", "network", "", "Set domain and proxy")
 	network.AddCommand(settingsCommand("domain", "domain", "", "Set Z-Library domain"), settingsCommand("proxy", "network", zlib.EnvProxy, "Set proxy URL"))

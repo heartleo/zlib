@@ -250,6 +250,14 @@ func (m settingsModel) updateDomainKeys(msg tea.KeyPressMsg) (settingsModel, tea
 		return m, nil, false
 	}
 	switch k {
+	case "esc":
+		if m.loginGuide {
+			if m.cancel != nil {
+				m.cancel()
+			}
+			return m, tea.Quit, true
+		}
+		return m, nil, false
 	case "r":
 		m.checks = nil
 		return m, m.probe(m.effectiveProxy(), "domain"), true
@@ -299,6 +307,11 @@ func (m settingsModel) updateDomainKeys(msg tea.KeyPressMsg) (settingsModel, tea
 		}
 		m.key = zlib.EnvDomain
 		m.save(origin)
+		if m.loginGuide && !loginDomainMissing() {
+			// Chosen: hand back to the login rather than leave the user on the
+			// network settings page that saving returns to.
+			return m, tea.Quit, true
+		}
 		return m, nil, true
 	}
 	return m, nil, false
@@ -365,6 +378,10 @@ func (m settingsModel) domainView(w, h int) tea.View {
 	subtitle := "Current: Automatic"
 	if current != "" {
 		subtitle = "Current: " + bookCell(strings.TrimPrefix(current, "https://")) + " (●)"
+	}
+	title := "Settings / Domains"
+	if m.loginGuide {
+		title, subtitle = "Log in / Choose a domain", "Choose a domain to log in with"
 	}
 	section := lipgloss.NewStyle().Foreground(currentTheme.Accent).Bold(true)
 	muted := lipgloss.NewStyle().Foreground(currentTheme.Muted)
@@ -439,7 +456,11 @@ func (m settingsModel) domainView(w, h int) tea.View {
 		}
 	}
 	controls := []keys.Binding{uiKey("esc", "back"), uiKey("enter", "use"), uiKey("a", "add mirror"), uiKey("d", "remove"), uiKey("r", "check again")}
-	v := screenView(w, h, "Settings / Domains", subtitle, strings.Join(lines, "\n"), status, controls...)
+	if m.loginGuide {
+		controls[0] = uiKey("esc", "cancel")
+		controls[1] = uiKey("enter", "use and log in")
+	}
+	v := screenView(w, h, title, subtitle, strings.Join(lines, "\n"), status, controls...)
 	return m.withMirrorConfirm(v, w, h)
 }
 

@@ -31,9 +31,11 @@ func (m shellModel) commandDialogView() tea.View {
 	background.input.SetValue("/")
 	base := background.View().Content
 	panelWidth := min(70, width-2)
+	// The panel's Width counts its border and padding: text has 4 cells fewer.
 	inner := panelWidth - 4
+	text := max(1, inner-4)
 	input := m.input
-	input.SetWidth(max(1, inner-ansi.StringWidth(input.Prompt)-1))
+	input.SetWidth(max(1, text-ansi.StringWidth(input.Prompt)-1))
 	twoLine := width >= 56 && height >= 18
 	rows := m.paletteVisibleRows(height)
 	start := min(max(0, m.paletteOffset), max(0, len(items)-rows))
@@ -57,19 +59,19 @@ func (m shellModel) commandDialogView() tea.View {
 		if i == selected {
 			prefix = "> "
 		}
-		style := lipgloss.NewStyle().Foreground(currentTheme.Title).Background(currentTheme.Surface).Width(inner)
+		style := lipgloss.NewStyle().Foreground(currentTheme.Title).Background(currentTheme.Surface).Width(text)
 		if i == selected {
 			style = style.Foreground(currentTheme.Surface).Background(currentTheme.Accent).Bold(true)
 		}
 		if twoLine {
-			lines = append(lines, style.Render(ansi.Truncate(prefix+name, inner, "…")))
-			detail := lipgloss.NewStyle().Foreground(currentTheme.Muted).Background(currentTheme.Surface).Width(inner)
+			lines = append(lines, style.Render(ansi.Truncate(prefix+name, text, "…")))
+			detail := lipgloss.NewStyle().Foreground(currentTheme.Muted).Background(currentTheme.Surface).Width(text)
 			if i == selected {
 				detail = detail.Foreground(currentTheme.Surface).Background(currentTheme.Accent)
 			}
-			lines = append(lines, detail.Render(ansi.Truncate("  "+items[i].description, inner, "…")))
+			lines = append(lines, detail.Render(ansi.Truncate("  "+items[i].description, text, "…")))
 		} else {
-			lines = append(lines, style.Render(ansi.Truncate(prefix+name, inner, "…")))
+			lines = append(lines, style.Render(ansi.Truncate(prefix+name, text, "…")))
 		}
 	}
 	listHeight := rows
@@ -79,13 +81,23 @@ func (m shellModel) commandDialogView() tea.View {
 	for len(lines) < listHeight+3 {
 		lines = append(lines, "")
 	}
+	// Drop key hints, last first, rather than let the line wrap in the middle
+	// of a hint.
 	h := help.New()
-	h.SetWidth(inner)
+	h.SetWidth(text)
 	h.Styles.ShortKey = lipgloss.NewStyle().Foreground(currentTheme.Accent)
 	h.Styles.ShortDesc = lipgloss.NewStyle().Foreground(currentTheme.Muted)
 	bindings := []keys.Binding{uiKey("↑/↓", "choose"), uiKey("Tab", "complete"), uiKey("Enter", "run"), uiKey("Esc", "close")}
-	if inner < 48 {
-		bindings = []keys.Binding{uiKey("↑/↓", "choose"), uiKey("Enter", "run"), uiKey("Esc", "close")}
+	// A help with a width cuts a long line short with an ellipsis, so measure
+	// the full line on one without.
+	for _, shorter := range [][]keys.Binding{
+		{uiKey("↑/↓", "choose"), uiKey("Enter", "run"), uiKey("Esc", "close")},
+		{uiKey("Enter", "run"), uiKey("Esc", "close")},
+	} {
+		if ansi.StringWidth(help.New().ShortHelpView(bindings)) <= text {
+			break
+		}
+		bindings = shorter
 	}
 	lines = append(lines, "", h.ShortHelpView(bindings))
 	panel := lipgloss.NewStyle().Background(currentTheme.Surface).Width(inner).Padding(1, 1).

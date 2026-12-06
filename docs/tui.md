@@ -29,7 +29,8 @@ signed-in screen use muted descriptions, matching the command dialog. A successf
 login returns to the start screen. If you tried a protected command first, its
 draft stays in the input so
 you can press Enter to continue. Login errors stay on the form for another try.
-The TUI login form accepts email and password. To import a Cookie file, use
+With no domain configured, `/login` opens the domain list first and shows the form
+once you choose one. The TUI login form accepts email and password. To import a Cookie file, use
 `zlib login --cookies <file> --domain <domain>` outside the TUI.
 `/logout` asks for confirmation, clears the saved session and account pages, then
 opens the login form. If session removal fails, the current screen shows an error.
