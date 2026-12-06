@@ -52,6 +52,9 @@ type benchRow struct {
 	file  string // what the file holds, "" when empty
 	match string // what the match says, "" when it has nothing or there is no match
 	plan  int    // index in m.plan of the match's proposal, -1 when it proposes nothing
+	// same is true for a cover row whose match is the image the file already
+	// has: there is nothing to choose, so it is never a change.
+	same bool
 }
 
 // metaCoverImage is a cover loaded for a preview: its bytes (reused when it is
@@ -113,11 +116,24 @@ func coverLabel(c *metaCoverImage, mediaType string) string {
 	if kind == "" {
 		kind = mediaType
 	}
+	label := kind
 	if c.img != nil {
 		b := c.img.Bounds()
-		return kind + " " + strconv.Itoa(b.Dx()) + "×" + strconv.Itoa(b.Dy())
+		label = kind + " " + strconv.Itoa(b.Dx()) + "×" + strconv.Itoa(b.Dy())
 	}
-	return kind
+	// Two different images often share a format and size, so say how big the
+	// file is too: otherwise the file's cover and the match's can read the same
+	// and still differ.
+	if c.cover != nil && len(c.cover.Data) > 0 {
+		label += ", " + formatBytes(int64(len(c.cover.Data)))
+	}
+	return label
+}
+
+// sameCover reports whether a and b are the very same image file.
+func sameCover(a, b *metaCoverImage) bool {
+	return a != nil && b != nil && a.cover != nil && b.cover != nil &&
+		len(a.cover.Data) > 0 && bytes.Equal(a.cover.Data, b.cover.Data)
 }
 
 // benchFields are the fields the file's format can store, in the editor's
@@ -161,6 +177,7 @@ func (m metaPageModel) benchRow(f metasource.Field) benchRow {
 	if f == metasource.FieldCover {
 		r.file = coverLabel(m.fileCover, m.current.Cover)
 		if r.match != "" {
+			r.same = sameCover(m.fileCover, m.coverCache[r.match])
 			if got := m.coverCache[r.match]; got != nil && got.img != nil {
 				r.match = coverLabel(got, "")
 			} else if r.plan >= 0 {
@@ -187,6 +204,9 @@ func (m metaPageModel) pending(r benchRow) (string, benchOrigin) {
 			return "", originCleared
 		}
 		return ch.New, originEdited
+	}
+	if r.same {
+		return r.file, originFile // the match's cover is the file's own
 	}
 	if r.plan >= 0 && r.plan < len(m.selected) && m.selected[r.plan] {
 		if m.plan[r.plan].Edited() {
@@ -283,6 +303,10 @@ func (m metaPageModel) benchKey(k string) (tea.Model, tea.Cmd) {
 			if m.manual {
 				m.message = "There is no match to take values from: press e to edit"
 			}
+			return m, nil
+		}
+		if r.same {
+			m.message = "Cover: the match is the image this file already has"
 			return m, nil
 		}
 		delete(m.extra, r.field)
@@ -830,6 +854,8 @@ func (m metaPageModel) panelCell(r benchRow, file bool, w, labelW int) string {
 		value = r.match
 		switch {
 		case r.match == "":
+		case r.same:
+			mark = colorFaint("= ")
 		case origin == originMatch:
 			mark = colorGreen("✓ ")
 		case r.plan >= 0 || !sameValue(r.field, r.match, r.file):
@@ -847,10 +873,10 @@ func (m metaPageModel) panelCell(r benchRow, file bool, w, labelW int) string {
 	return cell + strings.Repeat(" ", max(0, w-ansi.StringWidth(cell)))
 }
 
-// sameValue reports whether two values of f read the same once case, spacing
-// and markup are set aside.
+// sameValue reports whether two values of f read the same. It is the rule
+// metasource.Plan uses, so a row marked "=" is never one the plan would offer.
 func sameValue(f metasource.Field, a, b string) bool {
-	return strings.EqualFold(shownValue(f, a), shownValue(f, b))
+	return metasource.SameValue(f, a, b)
 }
 
 // benchBox draws lines in a rounded border with a title in the top edge.

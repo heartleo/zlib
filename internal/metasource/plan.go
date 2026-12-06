@@ -86,27 +86,36 @@ func Plan(cur *ebookmeta.Metadata, cand Candidate) []Change {
 	add := func(f Field, old, new string, fill bool, apply func(*ebookmeta.Changes)) {
 		out = append(out, Change{Field: f, Old: old, New: new, Fill: fill, apply: apply})
 	}
-	same := func(a, b string) bool { return string(foldText(a)) == string(foldText(b)) }
+	same := func(f Field) func(a, b string) bool {
+		return func(a, b string) bool { return SameValue(f, a, b) }
+	}
 
-	if cand.Title != "" && !same(cur.Title, cand.Title) {
+	if cand.Title != "" && !SameValue(FieldTitle, cur.Title, cand.Title) {
 		t := cand.Title
 		add(FieldTitle, cur.Title, t, cur.Title == "", func(c *ebookmeta.Changes) { c.Title = &t })
 	}
-	if len(cand.Authors) > 0 && !sameList(cur.Authors, cand.Authors, personKey) {
+	if len(cand.Authors) > 0 && !sameList(cur.Authors, cand.Authors, func(s string) string { return squash(s) }) {
 		a := slices.Clone(cand.Authors)
 		add(FieldAuthors, strings.Join(cur.Authors, " & "), strings.Join(a, " & "), len(cur.Authors) == 0,
 			func(c *ebookmeta.Changes) { c.Authors = &a })
 	}
 	// A candidate that names the file's own series without a position adds
-	// nothing, and must not drop the position the file has.
+	// nothing, and must not drop the position the file has. When it spells the
+	// name differently ("saga" for "Saga"), the proposal is the candidate's
+	// spelling with the file's position, so taking it cannot lose the position.
 	curSeries := seriesText(cur.Series, cur.SeriesIndex)
-	if cand.Series != "" && !(same(cur.Series, cand.Series) && cand.SeriesIndex == 0) &&
-		!same(curSeries, cand.SeriesLabel()) {
-		name, index := cand.Series, cand.SeriesIndex
-		add(FieldSeries, curSeries, cand.SeriesLabel(), cur.Series == "",
-			func(c *ebookmeta.Changes) { c.Series, c.SeriesIndex = &name, &index })
+	if cand.Series != "" {
+		name, index, label := cand.Series, cand.SeriesIndex, cand.SeriesLabel()
+		if index == 0 && cur.Series != "" && string(foldText(cur.Series)) == string(foldText(name)) {
+			index = cur.SeriesIndex
+			label = seriesText(name, index)
+		}
+		if !same(FieldSeries)(curSeries, label) {
+			add(FieldSeries, curSeries, label, cur.Series == "",
+				func(c *ebookmeta.Changes) { c.Series, c.SeriesIndex = &name, &index })
+		}
 	}
-	if cand.Publisher != "" && !same(cur.Publisher, cand.Publisher) {
+	if cand.Publisher != "" && !SameValue(FieldPublisher, cur.Publisher, cand.Publisher) {
 		p := cand.Publisher
 		add(FieldPublisher, cur.Publisher, p, cur.Publisher == "", func(c *ebookmeta.Changes) { c.Publisher = &p })
 	}
@@ -134,7 +143,7 @@ func Plan(cur *ebookmeta.Metadata, cand Candidate) []Change {
 		d := cand.Published
 		add(FieldPublished, cur.Published, d, cur.Published == "", func(c *ebookmeta.Changes) { c.Published = &d })
 	}
-	if cand.Description != "" && !same(cur.Description, cand.Description) {
+	if cand.Description != "" && !SameValue(FieldDescription, cur.Description, cand.Description) {
 		d := cand.Description
 		add(FieldDescription, cur.Description, d, cur.Description == "", func(c *ebookmeta.Changes) { c.Description = &d })
 	}
@@ -209,6 +218,28 @@ func BuildChanges(plan []Change, selected func(Change) bool) *ebookmeta.Changes 
 	}
 	return c
 }
+
+// SameValue reports whether two values of f are the same text as a reader sees
+// it. Only spacing (and, for a description, markup) is set aside: a different
+// case, punctuation, full-width form, name order ("Herbert, Frank"), role
+// suffix or bracketed note is a real difference, so the user can pick either
+// side. Languages and tags are the exception: Plan has always merged them
+// without regard to case. Looser matching belongs to candidate scoring, not to
+// deciding that a file's own value needs no choice.
+func SameValue(f Field, a, b string) bool {
+	if f == FieldDescription {
+		a, b = PlainText(a), PlainText(b)
+	}
+	if f == FieldLanguages || f == FieldTags {
+		// Plan compares these lists without regard to case ("en" is "EN",
+		// "Fiction" is "fiction"), so the mark has to as well.
+		return strings.EqualFold(squash(a), squash(b))
+	}
+	return squash(a) == squash(b)
+}
+
+// squash trims s and collapses every run of white space to one space.
+func squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func sameList(a, b []string, key func(string) string) bool {
 	if len(a) != len(b) {

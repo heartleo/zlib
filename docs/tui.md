@@ -407,7 +407,11 @@ nothing while a search or a write runs:
   every field it proposes (or for none), and `u` undoes every change. The
   file's side marks each field that will change: `←` from the match, `✎`
   typed, `✗` cleared; the match's side marks `✓` taken, `≠` different and
-  `=` the same as the file. What starts taken depends on the match: with
+  `=` the same as the file. Only spacing (and a description's markup) is
+  ignored when comparing: a title, author or publisher that differs in case,
+  punctuation, width or name order (`Herbert, Frank` against `Frank Herbert`)
+  is marked `≠`, and you choose which side to keep. Languages and tags also
+  ignore case, so `en` and `EN` are the same. What starts taken depends on the match: with
   `ISBN`, the fields the file leaves empty; with a percentage (a title match),
   the empty fields that describe the book, while publisher, date, language and
   identifiers, which differ between editions, wait for you under a warning;
