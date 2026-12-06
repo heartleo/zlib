@@ -21,7 +21,8 @@ It does not display the current directory or a persistent sign-in label. At 76
 columns or wider, command hints use two columns; smaller terminals use one.
 The hints show commands to type in the input; typing `/` opens the selectable
 command menu. Without a saved session, `zlib tui` opens the email and password
-form immediately. Press Esc to reach the signed-out start screen, where Enter
+form immediately when a domain is configured, and the domain list otherwise.
+Press Esc to reach the signed-out start screen, where Enter
 reopens login and `/` gives access to settings and domain checks. That screen
 shows a heading, a focused Log in button rendered by `renderActionButton`, and
 the sign-in method; it adds no other explanatory text. Command hints on the

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 
@@ -307,10 +308,18 @@ func (m settingsModel) updateDomainKeys(msg tea.KeyPressMsg) (settingsModel, tea
 		}
 		m.key = zlib.EnvDomain
 		m.save(origin)
-		if m.loginGuide && !loginDomainMissing() {
-			// Chosen: hand back to the login rather than leave the user on the
-			// network settings page that saving returns to.
-			return m, tea.Quit, true
+		if m.loginGuide {
+			// A blank ZLIB_DOMAIN in the environment counts as an override to the
+			// settings store, so the save left the process alone, yet a login reads
+			// it as "not configured". The user has just chosen: use the choice.
+			if loginDomainMissing() && m.value(zlib.EnvDomain).Saved == origin {
+				_ = os.Setenv(zlib.EnvDomain, origin)
+			}
+			if !loginDomainMissing() {
+				// Chosen: hand back to the login rather than leave the user on the
+				// network settings page that saving returns to.
+				return m, tea.Quit, true
+			}
 		}
 		return m, nil, true
 	}
