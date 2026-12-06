@@ -223,11 +223,17 @@ func BuildChanges(plan []Change, selected func(Change) bool) *ebookmeta.Changes 
 // it. Only spacing (and, for a description, markup) is set aside: a different
 // case, punctuation, full-width form, name order ("Herbert, Frank"), role
 // suffix or bracketed note is a real difference, so the user can pick either
-// side. Looser matching belongs to candidate scoring, not to deciding that a
-// file's own value needs no choice.
+// side. Languages and tags are the exception: Plan has always merged them
+// without regard to case. Looser matching belongs to candidate scoring, not to
+// deciding that a file's own value needs no choice.
 func SameValue(f Field, a, b string) bool {
 	if f == FieldDescription {
 		a, b = PlainText(a), PlainText(b)
+	}
+	if f == FieldLanguages || f == FieldTags {
+		// Plan compares these lists without regard to case ("en" is "EN",
+		// "Fiction" is "fiction"), so the mark has to as well.
+		return strings.EqualFold(squash(a), squash(b))
 	}
 	return squash(a) == squash(b)
 }

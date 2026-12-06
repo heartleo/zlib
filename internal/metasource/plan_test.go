@@ -125,9 +125,34 @@ func TestSameValue(t *testing.T) {
 		{FieldAuthors, "刘慈欣 著", "刘慈欣", false},
 		{FieldDescription, "<p>A desert planet.</p>", "A desert planet.", true},
 		{FieldDescription, "<p>A desert planet.</p>", "A desert world.", false},
+		// Plan merges languages and tags without regard to case, so a case-only
+		// difference is never a choice.
+		{FieldLanguages, "en", "EN", true},
+		{FieldLanguages, "en, de", "EN, DE", true},
+		{FieldLanguages, "en", "de", false},
+		{FieldTags, "Fiction", "fiction", true},
+		{FieldTags, "Fiction", "Fantasy", false},
 	} {
 		if got := SameValue(tc.f, tc.a, tc.b); got != tc.want {
 			t.Errorf("SameValue(%s, %q, %q) = %v, want %v", tc.f, tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+// A case-only language or tag difference must read the same in the workbench
+// and produce no change in the plan, or the row says "≠" with nothing to take.
+func TestPlanCaseOnlyLanguageAndTagMatchTheWorkbenchMark(t *testing.T) {
+	cur := &ebookmeta.Metadata{Languages: []string{"en"}, Tags: []string{"Fiction"}}
+	cand := Candidate{Languages: []string{"EN"}, Tags: []string{"fiction"}}
+	if plan := Plan(cur, cand); len(plan) != 0 {
+		t.Fatalf("plan = %+v, want none", plan)
+	}
+	for f, pair := range map[Field][2]string{
+		FieldLanguages: {"en", "EN"},
+		FieldTags:      {"Fiction", "fiction"},
+	} {
+		if !SameValue(f, pair[0], pair[1]) {
+			t.Errorf("%s: %q and %q are marked different but the plan offers nothing", f, pair[0], pair[1])
 		}
 	}
 }
