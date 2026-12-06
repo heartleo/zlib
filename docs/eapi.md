@@ -128,7 +128,9 @@ these domains. When a browser cannot load them, changing DNS may help in some
 regions other than France. A VPN, or Tor Browser with the onion site, also works.
 
 A new login uses `--domain` first and falls back to `ZLIB_DOMAIN`. If neither is
-set, the command prints how to set one and exits. EAPI login also checks
+set, a terminal opens the domain list and continues the login with the one you
+choose; Esc stops without logging in. Without a terminal, the command prints how
+to set one and exits. EAPI login also checks
 `/eapi/info/domains`; when that check fails, the command suggests running
 `zlib doctor` to pick a healthy domain. If the check redirects to another host,
 login switches to the final domain and validates it against the allowlist on its

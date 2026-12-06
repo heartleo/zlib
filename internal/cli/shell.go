@@ -109,7 +109,7 @@ var shellCommands = []shellCommand{
 	{"most-popular", "Show most popular books"},
 	{"history", "Show download history"},
 	{"profile", "Show account profile and download quota"},
-	{"config", "View or edit network, download, search, Kindle, WeRead and metadata settings"},
+	{"config", configShort},
 	{"theme", "Choose a color theme"},
 	{"doctor", "Find working Z-Library domains"},
 	{"login", "Log in with email and password"},
@@ -654,6 +654,11 @@ func (m *shellModel) dispatch(value string) tea.Cmd {
 	switch name {
 	case "login":
 		m.loginForm = nil
+		if loginDomainMissing() {
+			// Typing a password only to be told there is nowhere to send it is
+			// the wrong order: pick the domain first, then come back here.
+			return m.openDomainPage("/login", true)
+		}
 		form := newInlineForm("Log in", "Log in", []formField{{label: "Email", value: rememberedLoginEmail()}, {label: "Password", secret: true}})
 		form.validate = func(fields []formField) error {
 			if err := requiredField("email")(fields[0].value); err != nil {
@@ -772,7 +777,11 @@ func (m *shellModel) startSelectedDownload(shortcut bool) tea.Cmd {
 // switchDomain opens the domain page for a page that hit a connection error.
 // When it closes, completed reruns resume so the user lands back where they
 // were, now talking to the chosen domain.
-func (m *shellModel) switchDomain(resume string) tea.Cmd {
+func (m *shellModel) switchDomain(resume string) tea.Cmd { return m.openDomainPage(resume, false) }
+
+// openDomainPage opens the domain page and reruns resume when it closes. With
+// guide set it is the first step of a login that has no domain yet.
+func (m *shellModel) openDomainPage(resume string, guide bool) tea.Cmd {
 	store, err := newSettingsStore()
 	if err != nil {
 		m.setError(err.Error())
@@ -785,6 +794,7 @@ func (m *shellModel) switchDomain(resume string) tea.Cmd {
 		m.restore()
 		return nil
 	}
+	model.loginGuide = guide
 	cmd := m.open("config", model)
 	// open saved the failed page as previous. It is flagged switchDomain, so
 	// restoring it later would reopen this page and loop; the resumed command
@@ -804,6 +814,11 @@ func (m *shellModel) completed() tea.Cmd {
 		resume := m.resume
 		m.resume, m.previous = "", nil
 		m.home()
+		if resume == "/login" && loginDomainMissing() {
+			// Backed out without choosing: asking again would trap the user.
+			m.setNotice("No domain chosen. Use /login to pick one.")
+			return nil
+		}
 		return m.dispatch(resume)
 	}
 	switch page := m.page.(type) {

@@ -484,8 +484,16 @@ func isolateShellSession(t *testing.T) string {
 	return path
 }
 
+// withLoginDomain gives a test a configured domain, so /login opens its form
+// instead of the domain picker that a first run gets.
+func withLoginDomain(t *testing.T) {
+	t.Helper()
+	t.Setenv(zlib.EnvDomain, zlib.DefaultEAPIDomain)
+}
+
 func TestShellStartsOnLoginWithoutSession(t *testing.T) {
 	isolateShellSession(t)
+	withLoginDomain(t)
 	m := newShellStartupModel()
 	if m.signedIn || m.kind != "login" || m.typing {
 		t.Fatalf("signed-out startup did not open login: kind=%q signedIn=%v", m.kind, m.signedIn)
@@ -514,6 +522,7 @@ func TestShellStartsHomeWithSession(t *testing.T) {
 
 func TestShellLogoutOpensLogin(t *testing.T) {
 	path := isolateShellSession(t)
+	withLoginDomain(t)
 	if err := os.WriteFile(path, []byte(`{"cookies":{"session":"test"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -622,6 +631,7 @@ func TestShellPartialCommandEnterOpensSelectedScreen(t *testing.T) {
 }
 
 func TestShellSignedOutHomeOpensLogin(t *testing.T) {
+	withLoginDomain(t)
 	m := newShellModel()
 	m.signedIn = false
 	m.input.SetValue("")
@@ -740,6 +750,7 @@ func TestShellLoginStopsBeforeSavingWhenCancelled(t *testing.T) {
 }
 
 func TestShellLoginFormHasOnlyEmailAndPassword(t *testing.T) {
+	withLoginDomain(t)
 	m := newShellModel()
 	m.dispatch("/login")
 	if m.kind != "login" {
@@ -1159,5 +1170,47 @@ func TestShellSearchErrorCanRefineQuery(t *testing.T) {
 	got := m.page.(searchSelectModel)
 	if got.state != searchStateFilter || got.filter.input.Value() != "golang" {
 		t.Fatal("Ctrl+F did not open the failed search query")
+	}
+}
+
+// A palette description sits on its own line under the command, and the
+// command dialog shows descriptions from 56 columns up, where the panel has 46
+// cells of text and the line 44 after its indent. Every description must fit there, so none is cut
+// with an ellipsis or needs a second line.
+func TestCommandDescriptionsFitOnOneLine(t *testing.T) {
+	const narrowest = 56
+	m := newShellModel()
+	m, _ = shellStep(m, tea.WindowSizeMsg{Width: narrowest, Height: 18})
+	m.signedIn = true
+	for _, command := range shellCommands {
+		if w := ansi.StringWidth(command.description); w > 44 {
+			t.Errorf("/%s: description is %d cells, the palette has 44 at %d columns: %q", command.name, w, narrowest, command.description)
+		}
+		m.input.SetValue("/" + command.name)
+		screen := ansi.Strip(m.View().Content)
+		if !strings.Contains(screen, "  "+command.description+" ") {
+			t.Errorf("/%s: description is not whole on one line at %d columns:\n%s", command.name, narrowest, screen)
+		}
+		if command.description != strings.TrimSpace(command.description) || strings.HasSuffix(command.description, ".") {
+			t.Errorf("/%s: description %q has stray space or a final period", command.name, command.description)
+		}
+	}
+}
+
+// The key hints under the command list are dropped one at a time as the
+// terminal narrows, never cut short with an ellipsis or wrapped mid-hint.
+func TestCommandDialogKeyHintsStayWhole(t *testing.T) {
+	for width := 32; width <= 100; width++ {
+		m := newShellModel()
+		m, _ = shellStep(m, tea.WindowSizeMsg{Width: width, Height: 24})
+		m.signedIn = true
+		m.input.SetValue("/")
+		screen := ansi.Strip(m.View().Content)
+		if strings.Contains(screen, "…") {
+			t.Fatalf("width %d: the dialog cuts text with an ellipsis:\n%s", width, screen)
+		}
+		if !strings.Contains(screen, "Enter run • Esc close") {
+			t.Fatalf("width %d: the Enter and Esc hints are split or missing:\n%s", width, screen)
+		}
 	}
 }

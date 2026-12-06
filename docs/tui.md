@@ -21,7 +21,8 @@ It does not display the current directory or a persistent sign-in label. At 76
 columns or wider, command hints use two columns; smaller terminals use one.
 The hints show commands to type in the input; typing `/` opens the selectable
 command menu. Without a saved session, `zlib tui` opens the email and password
-form immediately. Press Esc to reach the signed-out start screen, where Enter
+form immediately when a domain is configured, and the domain list otherwise.
+Press Esc to reach the signed-out start screen, where Enter
 reopens login and `/` gives access to settings and domain checks. That screen
 shows a heading, a focused Log in button rendered by `renderActionButton`, and
 the sign-in method; it adds no other explanatory text. Command hints on the
@@ -29,7 +30,8 @@ signed-in screen use muted descriptions, matching the command dialog. A successf
 login returns to the start screen. If you tried a protected command first, its
 draft stays in the input so
 you can press Enter to continue. Login errors stay on the form for another try.
-The TUI login form accepts email and password. To import a Cookie file, use
+With no domain configured, `/login` opens the domain list first and shows the form
+once you choose one. The TUI login form accepts email and password. To import a Cookie file, use
 `zlib login --cookies <file> --domain <domain>` outside the TUI.
 `/logout` asks for confirmation, clears the saved session and account pages, then
 opens the login form. If session removal fails, the current screen shows an error.

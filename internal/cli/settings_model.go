@@ -168,6 +168,10 @@ type settingsModel struct {
 	mirrorConfirm string
 	mirrorTarget  string
 	mirrorFocused bool
+	// loginGuide is set when the page opens because a login has no domain yet:
+	// it says so, and closes once a domain is chosen or the user backs out, so
+	// the login can go on or stop.
+	loginGuide bool
 	// mirrorCursor is the domain row to restore when the add-mirror form
 	// closes; returnCursor still belongs to the page that opened the list.
 	mirrorCursor int
@@ -192,7 +196,6 @@ func newSettingsModel(ctx context.Context, store settingsStore, page string) (se
 	wereadCreds, wereadValues := wereadAccount()
 	values = append(values, wereadValues...)
 	input := textinput.New()
-	input.SetVirtualCursor(false)
 	input.Prompt = "> "
 	input.SetWidth(48)
 	styles := input.Styles()

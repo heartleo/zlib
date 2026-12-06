@@ -170,8 +170,9 @@ future runs. Use an editor to set it before a non-interactive send.
 ## Domains and proxies
 
 Run `zlib doctor` to find an available domain, then use `zlib login --domain URL`.
-New logins require either `--domain` or `ZLIB_DOMAIN`; login checks the domain
-before asking for credentials.
+New logins require either `--domain` or `ZLIB_DOMAIN`. In a terminal with neither,
+`zlib login` and `/login` open the domain list first, then continue to the login;
+login checks the domain before asking for credentials.
 
 A successful login saves the session and writes its domain to the global `.env`.
 An existing process variable or working-directory `.env` can still override that
