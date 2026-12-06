@@ -89,7 +89,7 @@ func TestPlanLeavesSeriesAloneWhenItAgrees(t *testing.T) {
 		cur  *ebookmeta.Metadata
 		cand Candidate
 	}{
-		"the same series and position": {&ebookmeta.Metadata{Title: "Dune", Series: "dune", SeriesIndex: 1}, seriesCandidate("Dune", 1)},
+		"the same series and position": {&ebookmeta.Metadata{Title: "Dune", Series: "Dune", SeriesIndex: 1}, seriesCandidate("Dune", 1)},
 		// The candidate adds nothing, and must not drop the file's position.
 		"the same series without a position": {&ebookmeta.Metadata{Title: "Dune", Series: "Dune", SeriesIndex: 1}, seriesCandidate("Dune", 0)},
 		"no series from the source":          {&ebookmeta.Metadata{Title: "Dune"}, seriesCandidate("", 0)},
@@ -99,6 +99,20 @@ func TestPlanLeavesSeriesAloneWhenItAgrees(t *testing.T) {
 				t.Errorf("%s: a series row was proposed", name)
 			}
 		}
+	}
+}
+
+// A series spelled differently and given without a position is offered with the
+// file's own position, so taking it cannot drop the position.
+func TestPlanKeepsTheFilesPositionForARespelledSeries(t *testing.T) {
+	cur := &ebookmeta.Metadata{Title: "Dune", Series: "Saga", SeriesIndex: 2}
+	ch := seriesChange(t, Plan(cur, seriesCandidate("saga", 0)))
+	if ch.Fill || ch.DefaultSelected() || ch.Old != "Saga #2" || ch.New != "saga #2" {
+		t.Fatalf("change = %+v", ch)
+	}
+	got := BuildChanges([]Change{ch}, func(Change) bool { return true })
+	if got == nil || *got.Series != "saga" || *got.SeriesIndex != 2 {
+		t.Fatalf("changes = %+v", got)
 	}
 }
 

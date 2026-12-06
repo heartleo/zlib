@@ -76,14 +76,59 @@ func TestPlanTagsAreAddedNotReplaced(t *testing.T) {
 }
 
 func TestPlanSkipsWhatAlreadyAgrees(t *testing.T) {
-	cur := &ebookmeta.Metadata{Title: "dune", Authors: []string{"Herbert, Frank"}, Publisher: "ACE", Languages: []string{"EN"},
-		Published: "2005-08-02", Description: "A desert planet.", Tags: []string{"fiction", "classics"},
+	cur := &ebookmeta.Metadata{Title: "Dune", Authors: []string{"Frank Herbert"}, Publisher: "Ace", Languages: []string{"EN"},
+		Published: "2005-08-02", Description: "A desert  planet.", Tags: []string{"fiction", "classics"},
 		Identifiers: []ebookmeta.Identifier{{Scheme: "isbn", Value: "0-441-01359-7"}, {Scheme: "google", Value: "abc"}, {Scheme: "openlibrary", Value: "OL1M"}}}
 	c := fullCandidate()
-	c.Authors = []string{"Frank Herbert"}
 	c.Identifiers[0].Value = "9780441013593"
 	if plan := Plan(cur, c); len(plan) != 0 {
 		t.Fatalf("plan = %v", fields(plan))
+	}
+}
+
+// Names that differ only in case, punctuation, width or order are not the same
+// value: the plan offers them so the user can take either side, and never
+// selects them on its own.
+func TestPlanOffersSimilarNamesAsChoices(t *testing.T) {
+	cur := &ebookmeta.Metadata{Title: "dune", Authors: []string{"Herbert, Frank"}, Publisher: "ACE"}
+	plan := Plan(cur, fullCandidate())
+	got := map[Field]Change{}
+	for _, ch := range plan {
+		got[ch.Field] = ch
+	}
+	for _, f := range []Field{FieldTitle, FieldAuthors, FieldPublisher} {
+		ch, ok := got[f]
+		if !ok {
+			t.Fatalf("%s: no change offered, plan = %v", f, fields(plan))
+		}
+		if ch.Fill || ch.DefaultSelected() {
+			t.Errorf("%s: a replacement was %+v", f, ch)
+		}
+	}
+	if got[FieldTitle].Old != "dune" || got[FieldTitle].New != "Dune" {
+		t.Errorf("title change = %+v", got[FieldTitle])
+	}
+}
+
+func TestSameValue(t *testing.T) {
+	for _, tc := range []struct {
+		f    Field
+		a, b string
+		want bool
+	}{
+		{FieldTitle, "Dune", "Dune", true},
+		{FieldTitle, " Dune  Messiah ", "Dune Messiah", true},
+		{FieldTitle, "Dune", "dune", false},
+		{FieldTitle, "Dune: Messiah", "Dune Messiah", false},
+		{FieldTitle, "ＡＢＣ", "ABC", false},
+		{FieldAuthors, "Herbert, Frank", "Frank Herbert", false},
+		{FieldAuthors, "刘慈欣 著", "刘慈欣", false},
+		{FieldDescription, "<p>A desert planet.</p>", "A desert planet.", true},
+		{FieldDescription, "<p>A desert planet.</p>", "A desert world.", false},
+	} {
+		if got := SameValue(tc.f, tc.a, tc.b); got != tc.want {
+			t.Errorf("SameValue(%s, %q, %q) = %v, want %v", tc.f, tc.a, tc.b, got, tc.want)
+		}
 	}
 }
 

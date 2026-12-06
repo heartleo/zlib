@@ -340,3 +340,95 @@ func TestBenchManualReturnsToTheReopenedPreparePage(t *testing.T) {
 		t.Errorf("a second esc: stage %v", m.stage)
 	}
 }
+
+// coverBench opens the workbench on a file with a cover whose first match has
+// the cover cached as matchData.
+func coverBench(t *testing.T, fileData, matchData []byte) (metaPageModel, *[]*ebookmeta.Changes) {
+	t.Helper()
+	fetch := func(context.Context, string) (*ebookmeta.Cover, error) { return nil, errors.New("fetched again") }
+	m, writes, _ := benchPage(t, withMetaCover(fetch))
+	m = searchFromPrepare(t, m)
+	const url = "https://covers.example.test/1.png"
+	m.res.Candidates[0].CoverURL = url
+	img, err := decodePreview(fileData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.current.Cover = "image/png"
+	m.fileCover = &metaCoverImage{cover: &ebookmeta.Cover{Data: fileData}, img: img}
+	got, err := decodePreview(matchData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.coverCache[url] = &metaCoverImage{cover: &ebookmeta.Cover{Data: matchData}, img: got}
+	m, _ = metaStep(t, m, key("enter"))
+	return focusBench(t, m, metasource.FieldCover), writes
+}
+
+func coverRowText(m metaPageModel) string {
+	for _, l := range strings.Split(screenOf(m), "\n") {
+		if strings.Contains(l, "Cover") && strings.Contains(l, "PNG") {
+			return l
+		}
+	}
+	return ""
+}
+
+// A match whose cover is the image the file already has is the same, not a
+// difference, and taking it changes nothing.
+func TestBenchCoverIdenticalToTheFilesIsMarkedSame(t *testing.T) {
+	data := pngBytes(t)
+	m, writes := coverBench(t, data, bytes.Clone(data))
+	row := coverRowText(m)
+	if strings.Contains(row, "≠") || !strings.Contains(row, "= Cover") {
+		t.Errorf("an identical cover is not marked =: %q", row)
+	}
+	m, _ = metaStep(t, m, metaKey("right"))
+	if !strings.Contains(m.message, "already has") {
+		t.Errorf("message = %q", m.message)
+	}
+	if got := m.benchChanges(); len(got) != 0 {
+		for _, r := range got {
+			if r.field == metasource.FieldCover {
+				t.Errorf("taking the identical cover counts as a change")
+			}
+		}
+	}
+	m = applyAndWait(t, m)
+	for _, w := range *writes {
+		if w.Cover != nil {
+			t.Error("the file's own cover was written back over itself")
+		}
+	}
+}
+
+// Two different images with the same format and size are still a difference,
+// and the labels say how they differ.
+func TestBenchCoverOfTheSameSizeButOtherBytesIsADifference(t *testing.T) {
+	data := pngBytes(t)
+	other := bytes.Clone(data)
+	other = append(other, make([]byte, 100)...) // trailing bytes: still a valid PNG of the same size
+	m, _ := coverBench(t, data, other)
+	row := coverRowText(m)
+	if !strings.Contains(row, "≠ Cover") {
+		t.Errorf("a different cover is not marked ≠: %q", row)
+	}
+	if f, g := coverLabel(m.fileCover, ""), coverLabel(&metaCoverImage{cover: &ebookmeta.Cover{Data: other}, img: m.fileCover.img}, ""); f == g {
+		t.Errorf("the labels of two different covers read the same: %q", f)
+	}
+	m, _ = metaStep(t, m, metaKey("right"))
+	if _, origin := m.pending(coverBenchRow(t, m)); origin != originMatch {
+		t.Errorf("taking a different cover did not select it: %v", origin)
+	}
+}
+
+func coverBenchRow(t *testing.T, m metaPageModel) benchRow {
+	t.Helper()
+	for _, r := range m.benchRows() {
+		if r.field == metasource.FieldCover {
+			return r
+		}
+	}
+	t.Fatal("no cover row")
+	return benchRow{}
+}
