@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en" data-theme="mocha" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Serve Z-Library as an OPDS 1.2 Catalog: zlib</title>
+<meta name="description" content="Run zlib opds to search, browse, and download Z-Library books from any OPDS 1.2 e-reader app.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://zlib.heartleo.dev/opds/">
+<link rel="alternate" hreflang="en" href="https://zlib.heartleo.dev/opds/">
+<link rel="alternate" hreflang="zh-Hans" href="https://zlib.heartleo.dev/zh/opds/">
+<link rel="alternate" hreflang="x-default" href="https://zlib.heartleo.dev/opds/">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://zlib.heartleo.dev/opds/">
+<meta property="og:title" content="Serve Z-Library as an OPDS 1.2 Catalog">
+<meta property="og:description" content="Run zlib opds to search, browse, and download Z-Library books from any OPDS 1.2 e-reader app.">
+<meta property="og:site_name" content="zlib">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:image" content="https://zlib.heartleo.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="zlib, a CLI for Z-Library, showing its interactive search picker in a terminal.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://zlib.heartleo.dev/og.png">
+<meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Serve Z-Library as an OPDS 1.2 catalog",
+  "description": "How to run zlib opds to search, browse, and download Z-Library books from any OPDS 1.2 e-reader app.",
+  "url": "https://zlib.heartleo.dev/opds/",
+  "inLanguage": "en",
+  "author": { "@type": "Person", "name": "heartleo", "url": "https://github.com/heartleo" },
+  "publisher": { "@type": "Person", "name": "heartleo", "url": "https://github.com/heartleo" },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "zlib",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "macOS, Linux, Windows",
+    "url": "https://zlib.heartleo.dev/"
+  }
+}
+</script>
+<script>
+(() => {
+  const r = document.documentElement;
+  let t, l;
+  try { t = localStorage.getItem("zlib.theme"); l = localStorage.getItem("zlib.lang"); } catch {}
+  r.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "latte" : "mocha");
+  /* Mirror setLang() below so Chinese readers never see English first.
+     Only on the English page: /zh/ ships with data-lang="zh". */
+  if (r.dataset.lang === "en" &&
+      (l || ((navigator.language || "en").toLowerCase().startsWith("zh") ? "zh" : "en")) === "zh") {
+    r.dataset.lang = "zh";
+    r.lang = "zh-Hans";
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,300;7..72,400;7..72,500;7..72,600;7..72,700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main"><span data-i18n="en">Skip to content</span><span data-i18n="zh">跳至正文</span></a>
+
+<!-- ── nav ─────────────────────────────────────────────────── -->
+<header class="nav enter-nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a>
+      <a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a>
+      <a href="/#opds" data-i18n="en">OPDS</a><a href="/#opds" data-i18n="zh">OPDS</a>
+      <a href="/#agents" data-i18n="en">Agents</a><a href="/#agents" data-i18n="zh">Agent</a>
+      <a href="/#access" data-i18n="en">Access</a><a href="/#access" data-i18n="zh">连接</a>
+      <a href="/#themes" data-i18n="en">Themes</a><a href="/#themes" data-i18n="zh">主题</a>
+    </nav>
+    <div class="nav-right">
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang-set="en" aria-pressed="true" aria-label="English">EN</button>
+        <button type="button" data-lang-set="zh" aria-pressed="false" aria-label="中文">中</button>
+      </div>
+      <button type="button" class="iconbtn" id="themeToggle" aria-label="Switch to light theme">
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M4.05 4.05l1.56 1.56M18.39 18.39l1.56 1.56M2.6 12h2.2M19.2 12h2.2M4.05 19.95l1.56-1.56M18.39 5.61l1.56-1.56"/></svg>
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 13.6A8.4 8.4 0 1 1 10.4 3.6a6.6 6.6 0 0 0 10 10Z"/></svg>
+      </button>
+      <a class="btn nav-star" href="https://github.com/heartleo/zlib" target="_blank" rel="noopener" aria-label="Star zlib on GitHub">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span class="nav-star-text">Star on GitHub</span>
+        <span class="nav-star-count" hidden></span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="wrap hero doc-hero">
+  <div class="doc">
+    <h1 class="rise">
+      <span data-i18n="en">Browse <span class="nowrap">Z-Library</span> from your <span class="nowrap">e-reader</span>.</span>
+      <span data-i18n="zh">在阅读器里直接浏览 <span class="nowrap">Z-Library。</span></span>
+    </h1>
+    <p class="lead rise d1">
+      <span data-i18n="en">One command serves your account as an OPDS 1.2 catalog.</span>
+      <span data-i18n="zh">一条命令，把你的账号变成 OPDS 1.2 书库。</span>
+    </p>
+
+    <div class="cmdline rise d2">
+      <span class="p" aria-hidden="true">$</span>
+      <code>zlib opds</code>
+      <button class="copy" type="button" data-copy="zlib opds"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
+    </div>
+    <p class="note rise d3">
+      <span data-i18n="en">Needs zlib. <a href="/#install">Install it.</a></span>
+      <span data-i18n="zh">需要先安装 zlib。<a href="/#install">查看安装方式</a></span>
+    </p>
+  </div>
+</section>
+
+<!-- ── start ──────────────────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">Start the server.</span><span data-i18n="zh">启动目录服务。</span></h2>
+
+    <ol class="steps">
+      <li data-r>
+        <h3><span data-i18n="en">Sign in first</span><span data-i18n="zh">先登录账号</span></h3>
+        <p>
+          <span data-i18n="en"><code>zlib opds</code> reuses your saved <code>zlib login</code> session and <code>.env</code> settings.</span>
+          <span data-i18n="zh"><code>zlib opds</code> 直接复用本地保存的 <code>zlib login</code> 会话与 <code>.env</code> 配置。</span>
+        </p>
+      </li>
+
+      <li data-r>
+        <h3><span data-i18n="en">Start the catalog</span><span data-i18n="zh">运行目录服务</span></h3>
+        <p>
+          <span data-i18n="en">It listens on <code>http://127.0.0.1:8080/</code> by default. Press Ctrl+C to stop.</span>
+          <span data-i18n="zh">默认监听 <code>http://127.0.0.1:8080/</code>，按 Ctrl+C 停止服务。</span>
+        </p>
+<div class="win">
+  <div class="win-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span></div>
+<pre class="win-body"><span class="p">$</span> zlib opds
+OPDS catalog: http://127.0.0.1:8080/</pre>
+</div>
+      </li>
+
+      <li data-r>
+        <h3><span data-i18n="en">Add it to your reader</span><span data-i18n="zh">添加到阅读器</span></h3>
+        <p>
+          <span data-i18n="en">Add that URL as an OPDS 1.2 catalog in your <span class="nowrap">e-reader</span> app to search, browse, and download.</span>
+          <span data-i18n="zh">在支持 OPDS 1.2 的阅读器中添加上述地址，即可直接搜索、浏览与下载图书。</span>
+        </p>
+      </li>
+    </ol>
+  </div>
+</div></section>
+
+<!-- ── another device ─────────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">Reach it from another device.</span><span data-i18n="zh">从其他设备访问。</span></h2>
+    <p data-r>
+      <span data-i18n="en"><span class="ln">Listening outside loopback exposes your account, so zlib requires <code>ZLIB_OPDS_PASSWORD</code>.</span>
+      <span class="ln">Set it in the environment rather than a flag so it stays out of the process list.</span></span>
+      <span data-i18n="zh"><span class="ln">在非回环地址监听会暴露你的账号，因此必须先设置 <code>ZLIB_OPDS_PASSWORD</code>。</span>
+      <span class="ln">密码仅通过环境变量传入，不会出现在命令行参数和进程列表中。</span></span>
+    </p>
+<div class="win" data-r>
+  <div class="win-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span></div>
+<pre class="win-body"><span class="p">$</span> ZLIB_OPDS_PASSWORD='choose-a-long-password' zlib opds --addr 0.0.0.0:8080
+OPDS catalog: http://0.0.0.0:8080/
+HTTP Basic user: zlib</pre>
+</div>
+    <p class="gap-top" data-r>
+      <span data-i18n="en"><span class="ln">The server speaks plain HTTP, so use a trusted network such as <code>http://192.0.2.10:8080/</code>.</span>
+      <span class="ln">Or place it behind a TLS reverse proxy and pass the public origin with <code>--base-url</code>.</span></span>
+      <span data-i18n="zh"><span class="ln">服务端使用明文 HTTP，请在受信任的网络内访问（如 <code>http://192.0.2.10:8080/</code>）。</span>
+      <span class="ln">如需公网访问，请在前方配置 TLS 反向代理，并用 <code>--base-url</code> 指定公开地址。</span></span>
+    </p>
+    <div class="tbl-scroll" data-r>
+      <table class="doc-t">
+        <thead>
+          <tr>
+            <th><span data-i18n="en">Flag</span><span data-i18n="zh">参数</span></th>
+            <th><span data-i18n="en">Default &amp; meaning</span><span data-i18n="zh">默认值与说明</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>--addr</code></td>
+            <td>
+              <span data-i18n="en">Listen address as <code>host:port</code>; defaults to <code>127.0.0.1:8080</code></span>
+              <span data-i18n="zh">监听地址，格式为 <code>host:port</code>，默认为 <code>127.0.0.1:8080</code></span>
+            </td>
+          </tr>
+          <tr>
+            <td><code>--user</code></td>
+            <td>
+              <span data-i18n="en">HTTP Basic user name; defaults to <code>zlib</code></span>
+              <span data-i18n="zh">HTTP Basic 认证用户名，默认为 <code>zlib</code></span>
+            </td>
+          </tr>
+          <tr>
+            <td><code>--base-url</code></td>
+            <td>
+              <span data-i18n="en">Public origin for catalog links, such as <code>https://books.example.com</code>; requires <code>ZLIB_OPDS_PASSWORD</code> when non-loopback</span>
+              <span data-i18n="zh">写入目录链接的公开源站，如 <code>https://books.example.com</code>；非回环地址需设置 <code>ZLIB_OPDS_PASSWORD</code></span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div></section>
+
+<!-- ── routes ─────────────────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">What the catalog offers.</span><span data-i18n="zh">目录提供的路径。</span></h2>
+    <div class="tbl-scroll" data-r>
+      <table class="doc-t">
+        <thead>
+          <tr>
+            <th><span data-i18n="en">Path</span><span data-i18n="zh">路径</span></th>
+            <th><span data-i18n="en">Shows</span><span data-i18n="zh">内容</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>/</code></td>
+            <td><span data-i18n="en">Start page linking all feeds and OpenSearch</span><span data-i18n="zh">目录首页，链接所有书单与搜索描述</span></td>
+          </tr>
+          <tr>
+            <td><code>/search</code></td>
+            <td><span data-i18n="en">Search with <code>?q=</code> and <code>page=</code></span><span data-i18n="zh">搜索结果，支持 <code>?q=</code> 与 <code>page=</code></span></td>
+          </tr>
+          <tr>
+            <td><code>/recommended</code></td>
+            <td><span data-i18n="en">Recommended</span><span data-i18n="zh">推荐图书</span></td>
+          </tr>
+          <tr>
+            <td><code>/popular</code></td>
+            <td><span data-i18n="en">Most popular</span><span data-i18n="zh">热门图书</span></td>
+          </tr>
+          <tr>
+            <td><code>/favorites</code></td>
+            <td><span data-i18n="en">Saved books (paged)</span><span data-i18n="zh">收藏图书，支持分页</span></td>
+          </tr>
+          <tr>
+            <td><code>/history</code></td>
+            <td><span data-i18n="en">Download history (paged)</span><span data-i18n="zh">下载历史，支持分页</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="gap-top" data-r>
+      <span data-i18n="en"><span class="ln">Search uses your default formats from <code>ZLIB_SEARCH_EXTENSIONS</code>.</span>
+      <span class="ln">Downloads stream straight through from <code>/download/&lt;id&gt;/&lt;hash&gt;.&lt;ext&gt;</code> without saving a local copy.</span></span>
+      <span data-i18n="zh"><span class="ln">搜索沿用 <code>ZLIB_SEARCH_EXTENSIONS</code> 中的默认格式设置。</span>
+      <span class="ln">阅读器请求 <code>/download/&lt;id&gt;/&lt;hash&gt;.&lt;ext&gt;</code> 时会直接流式转发文件，不在服务端留存副本。</span></span>
+    </p>
+  </div>
+</div></section>
+
+<!-- ── faq ─────────────────────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">Common questions.</span><span data-i18n="zh">常见问题。</span></h2>
+
+    <div class="faq">
+      <details data-r>
+        <summary><span data-i18n="en">Which <span class="nowrap">e-reader</span> apps work with it?</span><span data-i18n="zh">哪些阅读器应用可以使用？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">It speaks the standard OPDS 1.2 Atom format, so it should work with any reader that supports OPDS catalogs.</span>
+          <span class="ln">Compatibility with specific apps has not been verified.</span></span>
+          <span data-i18n="zh"><span class="ln">服务采用通用的 OPDS 1.2 Atom 规范，理论上兼容任何支持添加 OPDS 书库的阅读器。</span>
+          <span class="ln">目前尚未逐一验证具体应用。</span></span>
+        </p>
+      </details>
+      <details data-r>
+        <summary><span data-i18n="en">Do downloads count against my daily quota?</span><span data-i18n="zh">通过 OPDS 下载会消耗每日配额吗？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">Yes, every file download counts just like <code>zlib download</code>.</span>
+          <span class="ln"><code>HEAD</code> probes answer locally and never contact <span class="nowrap">Z-Library</span>.</span></span>
+          <span data-i18n="zh"><span class="ln">会，每次下载都会计入账号的每日配额，与 <code>zlib download</code> 一致。</span>
+          <span class="ln">阅读器探测链接时的 <code>HEAD</code> 请求仅在本地响应，不会请求 <span class="nowrap">Z-Library</span>。</span></span>
+        </p>
+      </details>
+      <details data-r>
+        <summary><span data-i18n="en">Why does a public <code>--base-url</code> also need a password?</span><span data-i18n="zh">为什么本机监听配了公开 <code>--base-url</code> 也要设密码？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">A reverse proxy forwards outside traffic to the loopback listener, so the catalog is reachable from other machines.</span>
+          <span class="ln">Set <code>ZLIB_OPDS_PASSWORD</code> in the environment whenever <code>--base-url</code> is not loopback.</span></span>
+          <span data-i18n="zh"><span class="ln">因为反向代理会把外部流量转发到本机端口，此时目录相当于对外开放。</span>
+          <span class="ln">只要 <code>--base-url</code> 不是回环地址，就必须设置 <code>ZLIB_OPDS_PASSWORD</code>。</span></span>
+        </p>
+      </details>
+      <details data-r>
+        <summary><span data-i18n="en">How does it protect my session from browser tabs?</span><span data-i18n="zh">如何防止浏览器里的网页误触发下载？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">Loopback listeners reject non-local <code>Host</code> headers to stop DNS rebinding, and block downloads marked <span class="nowrap">cross-site</span> or <span class="nowrap">same-site</span> via <code>Sec-Fetch-Site</code>.</span>
+          <span class="ln">Older browsers without <code>Sec-Fetch-Site</code> should avoid untrusted sites.</span></span>
+          <span data-i18n="zh"><span class="ln">回环监听会拒绝非本机 <code>Host</code> 头以防 DNS 重绑定，并拦截带有跨站或同站 <code>Sec-Fetch-Site</code> 标记的下载请求。</span>
+          <span class="ln">如果使用不发送该请求头的旧版浏览器，请勿在服务运行期间浏览不受信任的网页。</span></span>
+        </p>
+      </details>
+      <details data-r>
+        <summary><span data-i18n="en">Why did the catalog answer 503 instead of 401?</span><span data-i18n="zh">为什么登录过期时返回 503 而不是 401？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">A missing or expired <span class="nowrap">Z-Library</span> session returns <code>503</code> so your reader does not mistake it for a wrong catalog password.</span>
+          <span class="ln">Run <code>zlib login</code> on the machine serving the catalog.</span></span>
+          <span data-i18n="zh"><span class="ln">如果返回 401，阅读器会误以为是 OPDS 密码错误而反复弹窗。</span>
+          <span class="ln">返回 <code>503</code> 提示你在运行服务的机器上重新执行 <code>zlib login</code>。</span></span>
+        </p>
+      </details>
+    </div>
+  </div>
+</div></section>
+
+<!-- ── cta ─────────────────────────────────────────────────── -->
+<section class="section tight band"><div class="wrap">
+  <div class="doc doc-close" data-reveal>
+    <h2 data-r><span data-i18n="en">Get zlib.</span><span data-i18n="zh">获取 zlib。</span></h2>
+    <p class="lead" data-r>
+      <span data-i18n="en"><span class="ln">Free and MIT licensed.</span> No telemetry; connects only to the services each command needs.</span>
+      <span data-i18n="zh"><span class="ln">免费开源，采用 MIT 许可证。</span>无任何遥测，仅连接当前命令所需的服务。</span>
+    </p>
+    <div class="btns" data-r>
+      <a class="btn pri" href="/#install"><span data-i18n="en">Installation options</span><span data-i18n="zh">安装方式</span></a>
+      <a class="btn" href="https://github.com/heartleo/zlib" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        Star on GitHub
+      </a>
+    </div>
+  </div>
+</div></section>
+
+</main>
+
+<footer data-reveal>
+  <div class="wrap">
+    <div class="f-grid">
+      <div class="f-brand" data-r>
+        <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
+      </div>
+      <div data-r>
+        <h3><span data-i18n="en">Start</span><span data-i18n="zh">开始</span></h3>
+        <ul>
+          <li><a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a></li>
+          <li><a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a></li>
+          <li><a href="/send-to-kindle/" data-i18n="en">Send to Kindle</a><a href="/send-to-kindle/" data-i18n="zh">发送到 Kindle</a></li>
+        </ul>
+      </div>
+      <div data-r>
+        <h3><span data-i18n="en">Docs</span><span data-i18n="zh">文档</span></h3>
+        <ul>
+          <li><a href="https://github.com/heartleo/zlib#readme" target="_blank" rel="noopener"><span data-i18n="en">Readme</span><span data-i18n="zh">英文 Readme</span></a></li>
+          <li><a href="https://github.com/heartleo/zlib/blob/main/README.zh.md" target="_blank" rel="noopener">中文 Readme</a></li>
+        </ul>
+      </div>
+      <div data-r>
+        <h3><span data-i18n="en">Project</span><span data-i18n="zh">项目</span></h3>
+        <ul>
+          <li><a href="https://github.com/heartleo/zlib" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://github.com/heartleo/zlib/releases" target="_blank" rel="noopener" data-i18n="en">Releases</a><a href="https://github.com/heartleo/zlib/releases" target="_blank" rel="noopener" data-i18n="zh">发行版</a></li>
+          <li><a href="https://github.com/heartleo/zlib/issues" target="_blank" rel="noopener" data-i18n="en">Report an issue</a><a href="https://github.com/heartleo/zlib/issues" target="_blank" rel="noopener" data-i18n="zh">反馈问题</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="f-base" data-r>
+      <span>&copy; 2026 heartleo</span>
+      <a href="https://github.com/heartleo/zlib/blob/main/LICENSE" target="_blank" rel="noopener"><span data-i18n="en">MIT License</span><span data-i18n="zh">MIT 许可证</span></a>
+    </div>
+  </div>
+</footer>
+
+<script src="/site.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+
+  const syncThemeLabel = () => {
+    const isZh = root.dataset.lang === "zh";
+    const isMocha = root.dataset.theme === "mocha";
+    const tb = $("#themeToggle");
+    if (tb) tb.setAttribute("aria-label", isZh ? (isMocha ? "切换为浅色主题" : "切换为深色主题") : (isMocha ? "Switch to light theme" : "Switch to dark theme"));
+  };
+  /* Theme, sharing the landing page's stored preference. */
+  const setTheme = t => {
+    root.dataset.theme = t;
+    try { localStorage.setItem("zlib.theme", t); } catch {}
+    syncThemeLabel();
+  };
+  /* Language, sharing the landing page's stored preference. */
+  const setLang = l => {
+    root.dataset.lang = l;
+    root.setAttribute("lang", l === "zh" ? "zh-Hans" : "en");
+    try { localStorage.setItem("zlib.lang", l); } catch {}
+    $$("[data-lang-set]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.langSet === l)));
+    syncThemeLabel();
+  };
+
+  let savedTheme, savedLang;
+  try { savedTheme = localStorage.getItem("zlib.theme"); savedLang = localStorage.getItem("zlib.lang"); } catch {}
+  setTheme(savedTheme || (matchMedia("(prefers-color-scheme: light)").matches ? "latte" : "mocha"));
+  setLang(savedLang || ((navigator.language || "en").toLowerCase().startsWith("zh") ? "zh" : "en"));
+  /* Theme and language changes cross-fade through site.js when it loaded. */
+  const swap = f => (window.zlibMotion ? window.zlibMotion.swap(f) : f());
+  $("#themeToggle").addEventListener("click", () =>
+    swap(() => setTheme(root.dataset.theme === "mocha" ? "latte" : "mocha")));
+  $$("[data-lang-set]").forEach(b => b.addEventListener("click", () => swap(() => setLang(b.dataset.langSet))));
+
+  /* Copy buttons. */
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy);
+      b.dataset.done = "1";
+      setTimeout(() => delete b.dataset.done, 1400);
+    } catch {}
+  });
+
+  /* ── star count on the nav button ────────────────────── */
+  const starEl = $(".nav-star-count");
+  if (starEl) {
+    const KEY = "zlib.stars", TTL = 3600e3;
+    const fmt = n => n < 1000 ? String(n) : (n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, "") + "k";
+    const show = n => {
+      starEl.textContent = fmt(n);
+      starEl.hidden = false;
+      starEl.closest("a").setAttribute("aria-label", `Star zlib on GitHub (${n.toLocaleString("en")} stars)`);
+    };
+    let cached;
+    try { cached = JSON.parse(localStorage.getItem(KEY)); } catch {}
+    if (cached && Number.isInteger(cached.n)) show(cached.n);
+    if (!cached || !(Date.now() - cached.t < TTL)) {
+      fetch("https://api.github.com/repos/heartleo/zlib", { headers: { Accept: "application/vnd.github+json" } })
+        .then(r => r.ok ? r.json() : Promise.reject(r.status))
+        .then(d => {
+          if (!Number.isInteger(d.stargazers_count)) return;
+          show(d.stargazers_count);
+          try { localStorage.setItem(KEY, JSON.stringify({ n: d.stargazers_count, t: Date.now() })); } catch {}
+        })
+        .catch(() => {});
+    }
+  }
+
+  /* A hairline under the nav once the page scrolls, as on the landing page. */
+  const nav = $(".nav");
+  const onScroll = () => nav.toggleAttribute("data-scrolled", scrollY > 8);
+  addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+})();
+</script>
+
+</body>
+</html>

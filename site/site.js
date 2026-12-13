@@ -91,6 +91,57 @@
   document.querySelectorAll(".tabs, .cmd-list").forEach(box => glide(box, selected(box)));
   document.querySelectorAll(".nav-links").forEach(box => glide(box, null, { hover: true }));
 
+  /* ── tablist keyboard navigation (WAI-ARIA) ─────────────
+     Every [role="tablist"] supports ArrowLeft/ArrowRight (plus ArrowUp/ArrowDown
+     in vertical command lists), Home, and End to move focus and activate tabs. */
+  document.querySelectorAll('[role="tablist"]').forEach(list => {
+    const vertical = list.classList.contains("cmd-list");
+    list.addEventListener("keydown", e => {
+      const tabs = [...list.querySelectorAll('[role="tab"]')];
+      const cur = tabs.indexOf(document.activeElement);
+      if (cur === -1 || !tabs.length) return;
+      let next = -1;
+      if (e.key === (vertical ? "ArrowDown" : "ArrowRight")) next = (cur + 1) % tabs.length;
+      else if (e.key === (vertical ? "ArrowUp" : "ArrowLeft")) next = (cur - 1 + tabs.length) % tabs.length;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = tabs.length - 1;
+      if (next === -1) return;
+      e.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+    });
+  });
+
+  /* ── active nav scroll-spy ─────────────────────────────── */
+  const navLinks = [...document.querySelectorAll('.nav-links a[href^="#"]')];
+  if (navLinks.length) {
+    const sections = [...new Set(navLinks.map(a => document.querySelector(a.getAttribute("href"))).filter(Boolean))];
+    const setCurrent = id => {
+      navLinks.forEach(a => {
+        if (id && a.getAttribute("href") === "#" + id) a.setAttribute("aria-current", "location");
+        else a.removeAttribute("aria-current");
+      });
+    };
+    const updateSpy = () => {
+      const marker = innerHeight * 0.35;
+      const firstTop = sections[0] ? sections[0].getBoundingClientRect().top : 0;
+      if (scrollY < 120 && firstTop > innerHeight * 0.55) { setCurrent(""); return; }
+      let best = "";
+      for (const sec of sections) {
+        if (sec.getBoundingClientRect().top <= marker) best = sec.id;
+      }
+      if (!best && scrollY + innerHeight >= document.documentElement.scrollHeight - 40 && sections.length) {
+        best = sections[sections.length - 1].id;
+      }
+      setCurrent(best);
+    };
+    let raf = 0;
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; updateSpy(); }); };
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("resize", onScroll, { passive: true });
+    updateSpy();
+  }
+
   /* ── Chinese line breaks ─────────────────────────────────
      Chinese may wrap between any two characters, so a line can end inside
      a word (亚马|逊). Word boundaries get a <wbr>, and keep-all (CSS, under
