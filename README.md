@@ -29,6 +29,7 @@ English | [简体中文](README.zh.md)
 🔍 **Search** — filter by year, language, and format; sort results\
 📚 **Browse** — favorites, recommendations, popular books, and download history\
 📥 **Download** — view book details, choose a download directory\
+📡 **OPDS support** — search, browse, and download books on [OPDS-compatible e-readers](docs/opds.md)\
 🖼️ **Covers** — show book [covers](docs/covers.md) in the terminal\
 🏷️ **Metadata** — look up and edit e-book [metadata](docs/metadata.md)\
 📖 **Send to Kindle** — deliver files to your [Kindle address](docs/kindle.md)\
