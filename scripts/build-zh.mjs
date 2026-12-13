@@ -1,6 +1,7 @@
 // Generates the Chinese pages under site/zh/ from the bilingual English ones:
-// site/index.html -> site/zh/index.html and
-// site/send-to-kindle/index.html -> site/zh/send-to-kindle/index.html.
+// site/index.html -> site/zh/index.html,
+// site/send-to-kindle/index.html -> site/zh/send-to-kindle/index.html, and
+// site/opds/index.html -> site/zh/opds/index.html.
 //
 // Each source page is bilingual: every translated string ships as an adjacent
 // pair of elements, one `data-i18n="en"` and one `data-i18n="zh"`, and CSS
@@ -20,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://zlib.heartleo.dev";
 
-// Shared by both pages: the og:image is the same picture.
+// Shared by all pages: the og:image is the same picture.
 const ZH_OG_IMAGE_ALT = "zlib，终端里的 Z-Library 客户端，图中是它的搜索界面。";
 
 // Chinese head copy. These mirror the zh strings already on each page rather
@@ -30,11 +31,12 @@ const PAGES = [
     src: "site/index.html",
     out: "site/zh/index.html",
     path: "/",
-    title: "zlib：终端里的 Z-Library 客户端，也能交给 AI Agent",
+    title: "zlib：面向终端、阅读器与 AI Agent 的 Z-Library 客户端",
     description:
-      "搜书、下载、发送到 Kindle 或微信读书。开源的 Z-Library 命令行客户端，自带 MCP 服务器，并提供 Claude Code 和 Codex 插件。",
-    ogTitle: "zlib：终端里的 Z-Library 客户端，也能交给 AI Agent",
-    ogDescription: "搜书、下载、发送到 Kindle 或微信读书，全程不用离开终端，也可以交给 Claude Code 或 Codex。",
+      "搜书、下载、编辑元数据、开启 OPDS 1.2 书库服务，并发送到 Kindle 或微信读书。开源 Z-Library 命令行工具，自带 MCP 服务器与 Claude Code、Codex、Grok 插件。",
+    ogTitle: "zlib：面向终端、阅读器与 AI Agent 的 Z-Library 客户端",
+    ogDescription:
+      "搜书、下载、编辑元数据、为阅读器开启 OPDS 书库，并直达 Kindle 与微信读书，也可接入 Claude Code、Codex 与 Grok。",
   },
   {
     src: "site/send-to-kindle/index.html",
@@ -47,6 +49,17 @@ const PAGES = [
     // The TechArticle's own headline and description, in its JSON-LD.
     ldHeadline: "在终端里把书发到 Kindle",
     ldDescription: "用 zlib 命令行客户端，通过你自己的 SMTP 服务器把 EPUB、PDF、DOCX 文件发到 Kindle 地址。",
+  },
+  {
+    src: "site/opds/index.html",
+    out: "site/zh/opds/index.html",
+    path: "/opds/",
+    title: "把 Z-Library 变成 OPDS 1.2 书库：zlib",
+    description: "运行 zlib opds，在任意支持 OPDS 1.2 的电子书阅读器里搜索、浏览与下载 Z-Library 图书。",
+    ogTitle: "把 Z-Library 变成 OPDS 1.2 书库",
+    ogDescription: "运行 zlib opds，在任意支持 OPDS 1.2 的电子书阅读器里搜索、浏览与下载 Z-Library 图书。",
+    ldHeadline: "把 Z-Library 变成 OPDS 1.2 书库",
+    ldDescription: "用 zlib opds 启动 OPDS 1.2 目录服务，在电子书阅读器里直接搜索、浏览与下载 Z-Library 图书。",
   },
 ];
 
@@ -105,12 +118,12 @@ function replaceOnce(html, re, replacement, label, src) {
 
 /**
  * Points links between the site's pages at their Chinese URLs: the landing
- * page and its anchors, and the Kindle guide. Assets such as /style.css and
- * /favicon.svg are not links and keep their paths.
+ * page and its anchors, the Kindle guide, and the OPDS guide. Assets such as
+ * /style.css and /favicon.svg are not links and keep their paths.
  */
 function localizeLinks(html) {
   return html.replace(
-    /(<a\b[^>]*\bhref=")\/((?:#[^"]*)?|send-to-kindle\/[^"]*)"/g,
+    /(<a\b[^>]*\bhref=")\/((?:#[^"]*)?|(?:send-to-kindle|opds)\/[^"]*)"/g,
     (_, head, rest) => `${head}/zh/${rest}"`,
   );
 }
@@ -163,7 +176,7 @@ async function buildPage(page) {
   if (page.ldHeadline) {
     out = r(out, /"headline": "[^"]*"/, `"headline": "${page.ldHeadline}"`, "the JSON-LD headline");
     out = r(out, /("@type": "TechArticle",[\s\S]*?"description": )"[^"]*"/, `$1"${page.ldDescription}"`, "the JSON-LD description");
-    out = r(out, /"url": "[^"]*\/send-to-kindle\/"/, `"url": "${zhURL}"`, "the JSON-LD url");
+    out = r(out, /("@type": "TechArticle",[\s\S]*?"url": )"[^"]*"/, `$1"${zhURL}"`, "the JSON-LD url");
     out = r(out, /"inLanguage": "en"/, '"inLanguage": "zh-Hans"', "the JSON-LD inLanguage");
   }
 

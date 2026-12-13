@@ -29,7 +29,7 @@ import { join } from "node:path";
 const base = (process.argv[2] || "http://127.0.0.1:8000").replace(/\/$/, "");
 const widths = (process.argv[3] || "320,360,375,390,414,480,600,768,834,1024,1180,1280,1366,1440,1600,1920")
   .split(",").map(Number);
-const pages = ["/", "/send-to-kindle/"];
+const pages = ["/", "/send-to-kindle/", "/opds/"];
 const langs = ["en", "zh"];
 
 if (!process.env.PUPPETEER_CORE || !process.env.CHROME) {
@@ -161,7 +161,7 @@ for (const path of pages) {
       await page.addStyleTag({ content: ".js-reveal [data-r]{opacity:1!important;animation:none!important}" });
       await page.evaluate(() => { document.querySelectorAll("details").forEach((d) => { d.open = true; }); return document.fonts.ready; });
       const states = [null];
-      for (const attr of ["data-inst", "data-cmd", "data-agent"]) {
+      for (const attr of ["data-inst", "data-cmd", "data-opds", "data-agent"]) {
         for (const v of await page.$$eval(`[${attr}]`, (bs, a) => bs.map((b) => b.getAttribute(a)), attr)) states.push(`[${attr}="${v}"]`);
       }
       for (const state of states) {

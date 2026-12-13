@@ -66,14 +66,16 @@
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
+<a class="skip-link" href="#main"><span data-i18n="en">Skip to content</span><span data-i18n="zh">跳至正文</span></a>
 
 <!-- ── nav ─────────────────────────────────────────────────── -->
 <header class="nav enter-nav">
   <div class="wrap nav-in">
-    <a class="brand" href="/">zlib<span class="caret" aria-hidden="true"></span></a>
+    <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
     <nav class="nav-links" aria-label="Sections">
       <a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a>
       <a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a>
+      <a href="/#opds" data-i18n="en">OPDS</a><a href="/#opds" data-i18n="zh">OPDS</a>
       <a href="/#agents" data-i18n="en">Agents</a><a href="/#agents" data-i18n="zh">Agent</a>
       <a href="/#access" data-i18n="en">Access</a><a href="/#access" data-i18n="zh">连接</a>
       <a href="/#themes" data-i18n="en">Themes</a><a href="/#themes" data-i18n="zh">主题</a>
@@ -96,7 +98,7 @@
   </div>
 </header>
 
-<main>
+<main id="main">
 
 <section class="wrap hero doc-hero">
   <div class="doc">
@@ -112,7 +114,7 @@
     <div class="cmdline rise d2">
       <span class="p" aria-hidden="true">$</span>
       <code>zlib kindle send ./dune.epub</code>
-      <button class="copy" type="button" data-copy="zlib kindle send ./dune.epub"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></button>
+      <button class="copy" type="button" data-copy="zlib kindle send ./dune.epub"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
     </div>
     <p class="note rise d3">
       <span data-i18n="en">Needs zlib. <a href="/#install">Install it.</a></span>
@@ -293,8 +295,8 @@
   <div class="doc doc-close" data-reveal>
     <h2 data-r><span data-i18n="en">Get zlib.</span><span data-i18n="zh">获取 zlib。</span></h2>
     <p class="lead" data-r>
-      <span data-i18n="en"><span class="ln">Free and MIT licensed.</span> It connects only to <span class="nowrap">Z-Library</span>, your SMTP server, and GitHub for updates.</span>
-      <span data-i18n="zh"><span class="ln">免费，采用 MIT 许可证。</span>只连接 <span class="nowrap">Z-Library</span>、你的 SMTP 服务器，以及检查更新用的 GitHub。</span>
+      <span data-i18n="en"><span class="ln">Free and MIT licensed.</span> No telemetry; connects only to the services each command needs.</span>
+      <span data-i18n="zh"><span class="ln">免费开源，采用 MIT 许可证。</span>无任何遥测，仅连接当前命令所需的服务。</span>
     </p>
     <div class="btns" data-r>
       <a class="btn pri" href="/#install"><span data-i18n="en">Installation options</span><span data-i18n="zh">安装方式</span></a>
@@ -319,6 +321,7 @@
         <ul>
           <li><a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a></li>
           <li><a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a></li>
+          <li><a href="/opds/" data-i18n="en">OPDS catalog</a><a href="/opds/" data-i18n="zh">OPDS 书库</a></li>
           <li><a href="/#themes" data-i18n="en">Themes</a><a href="/#themes" data-i18n="zh">主题</a></li>
         </ul>
       </div>
@@ -352,12 +355,17 @@
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
 
+  const syncThemeLabel = () => {
+    const isZh = root.dataset.lang === "zh";
+    const isMocha = root.dataset.theme === "mocha";
+    const tb = $("#themeToggle");
+    if (tb) tb.setAttribute("aria-label", isZh ? (isMocha ? "切换为浅色主题" : "切换为深色主题") : (isMocha ? "Switch to light theme" : "Switch to dark theme"));
+  };
   /* Theme, sharing the landing page's stored preference. */
   const setTheme = t => {
     root.dataset.theme = t;
     try { localStorage.setItem("zlib.theme", t); } catch {}
-    const tb = $("#themeToggle");
-    if (tb) tb.setAttribute("aria-label", t === "mocha" ? "Switch to light theme" : "Switch to dark theme");
+    syncThemeLabel();
   };
   /* Language, sharing the landing page's stored preference. */
   const setLang = l => {
@@ -365,6 +373,7 @@
     root.setAttribute("lang", l === "zh" ? "zh-Hans" : "en");
     try { localStorage.setItem("zlib.lang", l); } catch {}
     $$("[data-lang-set]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.langSet === l)));
+    syncThemeLabel();
   };
 
   let savedTheme, savedLang;
