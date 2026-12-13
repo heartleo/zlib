@@ -12,7 +12,7 @@
   /* ── reveals ─────────────────────────────────────────────
      A [data-reveal] group arrives once, when it scrolls into view; its
      visible [data-r] items follow one another (CSS reads --i). Items are
-     counted at reveal time, so script-rendered ones (the theme swatches)
+     counted at reveal time, so script-rendered ones (the theme cards)
      and hidden tab panes are handled. */
   const groups = [...document.querySelectorAll("[data-reveal]")];
   if (!reduced && "IntersectionObserver" in window && groups.length) {

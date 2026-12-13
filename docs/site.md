@@ -368,7 +368,7 @@ PUPPETEER_CORE=/path/to/node_modules/puppeteer-core CHROME="/path/to/chrome" \
   node scripts/check-site-text.mjs                # must print nothing found
 ```
 
-`check-site-text.mjs` loads both pages in both languages at the 16 widths,
+`check-site-text.mjs` loads all three pages in both languages at the 16 widths,
 opens every tab, command row and FAQ answer, and exits 1 on a runt, a split
 word (Chinese words as `Intl.Segmenter` finds them), a `nowrap` element that
 wraps, or overflow. `puppeteer-core` is not a dependency of this repository:
@@ -379,7 +379,7 @@ Then, by kind of change:
 | Change | Also do |
 | --- | --- |
 | Any | Look at the changed blocks at 375, 768 and 1440px in English and Chinese: the check cannot see a paragraph that is merely half as wide as it could be |
-| Styles or layout | Run Hallmark: `node <hallmark>/skills/hallmark/scripts/sloplint.mjs site/index.html site/style.css site/send-to-kindle/index.html --genre modern-minimal --url http://localhost:8000/ --url http://localhost:8000/send-to-kindle/`. No open FAIL, REFLEX or WARN |
+| Styles or layout | Run Hallmark: `node <hallmark>/skills/hallmark/scripts/sloplint.mjs site/index.html site/style.css site/send-to-kindle/index.html site/opds/index.html --genre modern-minimal --url http://localhost:8000/ --url http://localhost:8000/send-to-kindle/ --url http://localhost:8000/opds/`. No open FAIL, REFLEX or WARN |
 | Motion | Record per-frame positions and frame times with 4x CPU throttling (CDP `Emulation.setCPUThrottlingRate`, `Performance.getMetrics`). Positions must change continuously and settle without a final jump. Check with `prefers-reduced-motion: reduce` too |
 | Script | Load the page with script disabled: every section shows, nothing is stuck hidden. No console errors |
 | Copy | Check commands and output against the source in [Content sources](#content-sources); update both languages |

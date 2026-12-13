@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://zlib.heartleo.dev";
 
-// Shared by both pages: the og:image is the same picture.
+// Shared by all pages: the og:image is the same picture.
 const ZH_OG_IMAGE_ALT = "zlib，终端里的 Z-Library 客户端，图中是它的搜索界面。";
 
 // Chinese head copy. These mirror the zh strings already on each page rather
@@ -174,10 +174,9 @@ async function buildPage(page) {
   );
 
   if (page.ldHeadline) {
-    const escapedPath = page.path.replace(/\//g, "\\/");
     out = r(out, /"headline": "[^"]*"/, `"headline": "${page.ldHeadline}"`, "the JSON-LD headline");
     out = r(out, /("@type": "TechArticle",[\s\S]*?"description": )"[^"]*"/, `$1"${page.ldDescription}"`, "the JSON-LD description");
-    out = r(out, new RegExp(`"url": "[^"]*${escapedPath}"`), `"url": "${zhURL}"`, "the JSON-LD url");
+    out = r(out, /("@type": "TechArticle",[\s\S]*?"url": )"[^"]*"/, `$1"${zhURL}"`, "the JSON-LD url");
     out = r(out, /"inLanguage": "en"/, '"inLanguage": "zh-Hans"', "the JSON-LD inLanguage");
   }
 

@@ -1196,6 +1196,8 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
     const flipNext = (steps = 1) => {
       const outCard = cards[idx];
       idx = (idx + steps) % total;
+      const inCard = cards[idx];
+      clearCardAnim(inCard);
       if (reduced) {
         layoutDeck();
         return;
