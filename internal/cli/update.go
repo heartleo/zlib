@@ -92,6 +92,9 @@ func runToolUpdate(ctx context.Context, in io.Reader, out, errOut io.Writer, met
 			fmt.Fprintln(out, "No applicable winget update.")
 			return nil
 		}
+		if method == updateWinget {
+			fmt.Fprintln(errOut, "If winget needs your input, run: winget upgrade --id heartleo.zlib --exact")
+		}
 		if method == updateBrew {
 			lipgloss.Fprint(errOut, brewRenameNotice(executable))
 		}
@@ -187,7 +190,7 @@ func updateCommand(method updateMethod) (string, []string) {
 	case updateBrew:
 		return "brew", []string{"upgrade", "heartleo/tap/zlib-cli"}
 	case updateWinget:
-		return "winget", []string{"upgrade", "--id", "heartleo.zlib", "--exact"}
+		return "winget", []string{"upgrade", "--id", "heartleo.zlib", "--exact", "--disable-interactivity"}
 	case updateGo:
 		return "go", []string{"install", goInstallPackage}
 	default:

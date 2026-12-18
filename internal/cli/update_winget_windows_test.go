@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,17 +11,34 @@ import (
 	"time"
 )
 
+func TestWingetHelperIntegrity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "helper.exe")
+	if err := os.WriteFile(path, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256([]byte("original"))
+	if file, err := pinWingetHelper(path, want[:]); err == nil {
+		file.Close()
+		t.Fatal("accepted a replaced helper")
+	}
+	want = sha256.Sum256([]byte("replacement"))
+	file, err := pinWingetHelper(path, want[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if writer, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+		writer.Close()
+		t.Fatal("helper writable before launch")
+	}
+	if err := os.Rename(path, path+".old"); err == nil {
+		t.Fatal("helper movable before launch")
+	}
+}
+
 // A running Windows executable cannot be opened for writing. The fake
 // package manager checks this against the actual CLI, without a network.
 func TestWingetHandoff(t *testing.T) {
-	if target := os.Getenv("ZLIB_TEST_WINGET_TARGET"); target != "" {
-		f, err := os.OpenFile(target, os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
-		return
-	}
 	dir := t.TempDir()
 	pkg := filepath.Join(dir, "Microsoft", "WinGet", "Packages", "heartleo.zlib_fixture space")
 	if err := os.MkdirAll(pkg, 0700); err != nil {
@@ -31,19 +49,9 @@ func TestWingetHandoff(t *testing.T) {
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake := `@echo off
-echo args=%*
-"%ZLIB_TEST_TOOL%" -test.run=^TestWingetHandoff$
-if errorlevel 1 exit /b 21
-echo executable unlocked
-exit /b %ZLIB_TEST_EXIT%
-`
-	if err := os.WriteFile(filepath.Join(dir, "winget.cmd"), []byte(fake), 0700); err != nil {
-		t.Fatal(err)
+	fake := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(dir, "winget.exe"), "../../testdata/winget")
+	if output, err := fake.CombinedOutput(); err != nil {
+		t.Fatalf("build fake winget: %v\n%s", err, output)
 	}
 	for _, tc := range []struct{ code, want string }{
 		{"0", "v0.0.12 is up to date"},
@@ -55,13 +63,20 @@ exit /b %ZLIB_TEST_EXIT%
 			defer cancel()
 			child := exec.CommandContext(ctx, exe, "update")
 			child.Dir = dir
-			child.Env = append(os.Environ(), "LOCALAPPDATA="+dir, "PATH="+dir, "ZLIB_TEST_TOOL="+self, "ZLIB_TEST_WINGET_TARGET="+exe, "ZLIB_TEST_EXIT="+tc.code)
+			child.Env = []string{
+				"SYSTEMROOT=" + os.Getenv("SystemRoot"), "USERPROFILE=" + dir, "LOCALAPPDATA=" + dir,
+				"PATH=" + dir, "TEMP=" + dir, "TMP=" + dir,
+				"ZLIB_TEST_WINGET_TARGET=" + exe, "ZLIB_TEST_EXIT=" + tc.code,
+			}
 			child.WaitDelay = 20 * time.Second
 			output, err := child.CombinedOutput()
 			if err != nil {
 				t.Fatalf("handoff: %v\n%s", err, output)
 			}
-			for _, want := range []string{"args=upgrade --id heartleo.zlib --exact", "executable unlocked", tc.want} {
+			if tc.code == "17" && !strings.Contains(string(output), "If winget needs your input") {
+				t.Fatalf("missing interactive fallback:\n%s", output)
+			}
+			for _, want := range []string{"args=upgrade --id heartleo.zlib --exact --disable-interactivity", "executable unlocked", "update already in progress", tc.want} {
 				if !strings.Contains(string(output), want) {
 					t.Fatalf("missing %q in:\n%s", want, output)
 				}

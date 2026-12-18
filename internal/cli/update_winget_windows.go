@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/heartleo/zlib/internal/zlib"
 	"github.com/spf13/cobra"
+	"golang.org/x/sys/windows"
 )
 
 func init() {
@@ -32,14 +36,33 @@ func launchWingetHelper(out io.Writer, executable string) error {
 		return fmt.Errorf("open update process: %w", err)
 	}
 	defer syscall.CloseHandle(parent)
-	helper, err := copyWingetHelper(executable)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(cache, "zlib", "updater")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	lock, err := lockWingetUpdate(dir)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(lock)
+	helper, err := copyWingetHelper(executable, filepath.Join(dir, "zlib-update.exe"))
 	if err != nil {
 		return fmt.Errorf("prepare winget helper: %w", err)
 	}
-	cmd := exec.Command(helper, "__winget-update", fmt.Sprint(parent), executable)
-	cmd.Dir = filepath.Dir(helper)
-	cmd.SysProcAttr = &syscall.SysProcAttr{AdditionalInheritedHandles: []syscall.Handle{parent}}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	defer helper.Close()
+	cmd := exec.Command(helper.Name(), "__winget-update", fmt.Sprint(parent), executable)
+	// Keep the working directory outside the package being replaced and
+	// avoid loading a .env from the writable updater cache.
+	cmd.Dir, err = windows.GetSystemDirectory()
+	if err != nil {
+		return fmt.Errorf("find Windows system directory: %w", err)
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{AdditionalInheritedHandles: []syscall.Handle{parent, syscall.Handle(lock)}}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start winget update: %w", err)
 	}
@@ -47,36 +70,74 @@ func launchWingetHelper(out io.Writer, executable string) error {
 	return cmd.Process.Release()
 }
 
-// Keep one copy outside the package directory. Refresh it on every run;
-// Windows prevents removal while another update is using the helper.
-func copyWingetHelper(executable string) (string, error) {
-	cache, err := os.UserCacheDir()
+// The child inherits the exclusive handle, so the lock survives the handoff
+// and Windows releases it even if the helper crashes.
+func lockWingetUpdate(dir string) (windows.Handle, error) {
+	path, err := windows.UTF16PtrFromString(filepath.Join(dir, "update.lock"))
 	if err != nil {
-		return "", err
+		return 0, err
 	}
-	dir := filepath.Join(cache, "zlib", "updater")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
+	h, err := windows.CreateFile(path, windows.GENERIC_READ, 0, nil, windows.OPEN_ALWAYS, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		return 0, errors.New("winget update already in progress")
 	}
-	path := filepath.Join(dir, "zlib-update.exe")
+	if err != nil {
+		return 0, fmt.Errorf("lock winget update: %w", err)
+	}
+	if err := windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
+		windows.CloseHandle(h)
+		return 0, err
+	}
+	return h, nil
+}
+
+func copyWingetHelper(executable, path string) (*os.File, error) {
 	src, err := os.Open(executable)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer src.Close()
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return "", err
+		return nil, err
 	}
 	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	_, err = io.Copy(dst, src)
+	expected := sha256.New()
+	_, err = io.Copy(io.MultiWriter(dst, expected), src)
 	closeErr := dst.Close()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return path, closeErr
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	return pinWingetHelper(path, expected.Sum(nil))
+}
+
+// Reopen without write or delete sharing and verify the bytes under that
+// lock. A replacement between closing the writer and reopening must fail.
+func pinWingetHelper(path string, expected []byte) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(h), path)
+	actual := sha256.New()
+	if _, err := io.Copy(actual, file); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if !bytes.Equal(actual.Sum(nil), expected) {
+		file.Close()
+		return nil, errors.New("winget helper changed before launch")
+	}
+	return file, nil
 }
 
 func finishWingetUpdate(cmd *cobra.Command, args []string) error {
@@ -89,5 +150,5 @@ func finishWingetUpdate(cmd *cobra.Command, args []string) error {
 	if _, err := syscall.WaitForSingleObject(parent, syscall.INFINITE); err != nil {
 		return fmt.Errorf("wait for zlib to exit: %w", err)
 	}
-	return runToolUpdate(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), updateWinget, args[1], zlib.Version)
+	return runToolUpdate(cmd.Context(), nil, cmd.OutOrStdout(), cmd.ErrOrStderr(), updateWinget, args[1], zlib.Version)
 }

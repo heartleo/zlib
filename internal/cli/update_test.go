@@ -43,7 +43,7 @@ func TestUpdateMethodCommands(t *testing.T) {
 		args   string
 	}{
 		{updateBrew, "brew", "upgrade heartleo/tap/zlib-cli"},
-		{updateWinget, "winget", "upgrade --id heartleo.zlib --exact"},
+		{updateWinget, "winget", "upgrade --id heartleo.zlib --exact --disable-interactivity"},
 		{updateGo, "go", "install " + goInstallPackage},
 	} {
 		name, args := updateCommand(tt.method)
