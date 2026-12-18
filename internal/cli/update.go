@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -51,6 +52,9 @@ func runUpdate(cmd *cobra.Command, _ []string) error {
 
 	out := cmd.OutOrStdout()
 	method := detectUpdateMethod(cmd.Context(), executable)
+	if method == updateWinget && startWingetUpdate != nil {
+		return startWingetUpdate(out, executable)
+	}
 	if method != updateRelease {
 		return runToolUpdate(cmd.Context(), cmd.InOrStdin(), out, cmd.ErrOrStderr(), method, executable, zlib.Version)
 	}
@@ -61,6 +65,9 @@ func runUpdate(cmd *cobra.Command, _ []string) error {
 	}
 	return runReleaseUpdate(cmd.Context(), cmd.InOrStdin(), out, isInteractive(), newReleaseUpdater(), executable, currentVersion)
 }
+
+// Registered only on Windows, where the running executable cannot be removed.
+var startWingetUpdate func(io.Writer, string) error
 
 // runUpdateCommand runs a package manager with the terminal attached, so its
 // own progress bars and prompts keep working. A variable so tests can stub it.
@@ -79,6 +86,12 @@ func runToolUpdate(ctx context.Context, in io.Reader, out, errOut io.Writer, met
 	lipgloss.Fprintf(out, "Updating zlib with %s %s\n", name, colorFaint("("+name+" "+strings.Join(args, " ")+")"))
 	start := time.Now()
 	if err := runUpdateCommand(ctx, in, out, errOut, name, args); err != nil {
+		var exit *exec.ExitError
+		// APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE is a normal outcome.
+		if method == updateWinget && errors.As(err, &exit) && int64(exit.ExitCode()) == 0x8a15002b {
+			fmt.Fprintln(out, "No applicable winget update.")
+			return nil
+		}
 		if method == updateBrew {
 			lipgloss.Fprint(errOut, brewRenameNotice(executable))
 		}
@@ -221,7 +234,7 @@ func detectUpdateMethod(ctx context.Context, executable string) updateMethod {
 		return updateBrew
 	}
 	path := strings.ToLower(strings.ReplaceAll(executable, `\`, "/"))
-	if strings.Contains(path, "/microsoft/winget/packages/heartleo.zlib_") {
+	if strings.Contains(path, "/winget/packages/heartleo.zlib_") {
 		return updateWinget
 	}
 	if isModuleBuild(debug.ReadBuildInfo()) && goBinPath(ctx, executable) {
