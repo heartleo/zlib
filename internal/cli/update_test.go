@@ -43,7 +43,7 @@ func TestUpdateMethodCommands(t *testing.T) {
 		args   string
 	}{
 		{updateBrew, "brew", "upgrade heartleo/tap/zlib-cli"},
-		{updateWinget, "winget", "upgrade --id heartleo.zlib --exact"},
+		{updateWinget, "winget", "upgrade --id heartleo.zlib --exact --disable-interactivity"},
 		{updateGo, "go", "install " + goInstallPackage},
 	} {
 		name, args := updateCommand(tt.method)
@@ -60,8 +60,13 @@ func TestUpdateMethodCommands(t *testing.T) {
 			t.Fatalf("brew path %q detected as %s", path, got)
 		}
 	}
-	if got := detectUpdateMethod(t.Context(), `C:\Users\test\AppData\Local\Microsoft\WinGet\Packages\heartleo.zlib_123\zlib.exe`); got != updateWinget {
-		t.Fatalf("winget path detected as %s", got)
+	for _, path := range []string{
+		`C:\Users\test\AppData\Local\Microsoft\WinGet\Packages\heartleo.zlib_123\zlib.exe`,
+		`C:\Program Files\WinGet\Packages\HeartLeo.Zlib_123\zlib.exe`,
+	} {
+		if got := detectUpdateMethod(t.Context(), path); got != updateWinget {
+			t.Fatalf("winget path %q detected as %s", path, got)
+		}
 	}
 }
 

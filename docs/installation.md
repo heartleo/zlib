@@ -140,7 +140,17 @@ Ctrl+C during the download cancels the update and leaves the executable
 unchanged. Without a terminal (a pipe or CI), the same step lines print without
 the progress bar.
 
-With Homebrew, winget or Go, zlib runs the package manager and shows its own
+For winget installations, `zlib update` runs a copy of zlib from the Windows
+user cache. It waits for the original process to exit before starting winget.
+Keep the terminal open until you see the result. A second update reports
+that the first is still in progress. The command's exit code only tells
+you whether the helper started.
+
+The helper runs winget without prompts. If winget needs your input or a
+script needs the upgrade's exit code, run
+`winget upgrade --id heartleo.zlib --exact` directly.
+
+With Homebrew or Go, zlib runs the package manager and shows its own
 output, then prints the same two lines for the version change, or
 `zlib v0.0.13 is up to date` when nothing changed. A package manager exits
 successfully either way, so the version is read from the installed `zlib`
