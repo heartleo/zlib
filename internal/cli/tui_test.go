@@ -108,3 +108,23 @@ func TestStyledOutputToPipeHasNoANSI(t *testing.T) {
 		t.Fatalf("output contains terminal escapes: %q", out.String())
 	}
 }
+
+func TestDownloadShowsKindleWarningBeforeLongPath(t *testing.T) {
+	m := newDownloadModel("42", ".", nil)
+	m.width, m.height = 32, 12
+	m.stayOnComplete = true
+	next, _ := m.Update(downloadDoneMsg{path: strings.Repeat("folder/", 40) + "book.epub", size: 42})
+	m = next.(downloadModel)
+	m.completeMessage = "Email sent to Kindle"
+	m.completeTone = noticeSuccess
+	m.kindleWarnings = []string{"Missing chapter"}
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "Warning: Missing chapter") || !strings.Contains(view, "Warnings: 1") {
+		t.Fatalf("hidden warning: %q", view)
+	}
+	m.completeAction = 1
+	next, _ = m.Update(key("enter"))
+	if len(next.(downloadModel).kindleWarnings) != 0 {
+		t.Fatal("stale warning on next action")
+	}
+}

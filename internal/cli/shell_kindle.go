@@ -1,14 +1,17 @@
 package cli
 
 import (
-	tea "charm.land/bubbletea/v2"
+	"errors"
 	"fmt"
-	"github.com/heartleo/zlib/internal/config"
-	zlib "github.com/heartleo/zlib/internal/zlib"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/heartleo/zlib/internal/config"
+	"github.com/heartleo/zlib/internal/zlib"
 )
 
 func (m *shellModel) openKindle(arg string) tea.Cmd {
@@ -24,7 +27,14 @@ func (m *shellModel) openKindle(arg string) tea.Cmd {
 		if cfg.SMTPPort == 0 {
 			cfg.SMTPPort = defaultKindleSMTPPort
 		}
-		form := newInlineForm("Kindle settings", "Save", []formField{{label: "Kindle address", value: cfg.To}, {label: "From address", value: cfg.From}, {label: "SMTP host", value: cfg.SMTPHost}, {label: "SMTP port", value: strconv.Itoa(cfg.SMTPPort)}, {label: "SMTP security", value: cfg.SMTPSecurity, hint: "tls (SSL/TLS) or starttls; empty follows the port"}})
+		form := newInlineForm("Kindle settings", "Save", []formField{
+			{label: "Kindle address", value: cfg.To},
+			{label: "From address", value: cfg.From},
+			{label: "SMTP host", value: cfg.SMTPHost},
+			{label: "SMTP port", value: strconv.Itoa(cfg.SMTPPort)},
+			{label: "SMTP security", value: cfg.SMTPSecurity, hint: "tls (SSL/TLS) or starttls; empty follows the port"},
+			{label: settingLabels[kindleCheckKey], checkbox: true, checked: cfg.CheckContent},
+		})
 		form.validate = func(fields []formField) error {
 			draft, err := shellKindleConfig(fields)
 			if err != nil {
@@ -52,7 +62,7 @@ func (m *shellModel) openKindle(arg string) tea.Cmd {
 			return nil
 		}
 		m.kindlePath = path
-		return m.open("kindle-confirm", shellConfirm{title: "Send to Kindle?", detail: filepath.Base(path), action: "Send"})
+		return m.confirmKindle(path)
 	}
 	if arg != "" && arg != "send" {
 		m.setError("Use /kindle send <file> or /kindle config")
@@ -61,13 +71,48 @@ func (m *shellModel) openKindle(arg string) tea.Cmd {
 	dir := filePickerStartDir()
 	return m.open("kindle-file", newKindleFileModel(dir))
 }
+
+func kindleConfirmationNote(path string) string {
+	if cfg, err := config.LoadKindleConfig(); err == nil && cfg.ChecksEPUB(path) {
+		return "EPUB content check enabled"
+	}
+	return "Send this file using your saved Kindle settings."
+}
+
+func (m *shellModel) confirmKindle(path string) tea.Cmd {
+	return m.open("kindle-confirm", shellConfirm{title: "Send to Kindle?", detail: filepath.Base(path), action: "Send", note: kindleConfirmationNote(path)})
+}
+
+func (m kindleSendModel) failurePage() shellErrorModel {
+	page := shellErrorModel{
+		title:          "Kindle send failed",
+		subtitle:       bookCell(m.filePath),
+		detail:         m.err.Error(),
+		kindleProgress: m.checkResult(),
+	}
+	var smtpErr *textproto.Error
+	switch {
+	case errors.Is(m.err, errKindleCheckCanceled):
+		page.heading = "Send to Kindle"
+		page.title = "EPUB check canceled"
+		page.detail = "Email not sent."
+	case errors.As(m.err, &smtpErr) && smtpErr.Code == 535:
+		page.heading = "Send to Kindle"
+		page.note = "Email not sent. Check the sender address and SMTP password."
+	case m.cfg.ChecksEPUB(m.filePath) && !m.checked:
+		page.heading = "Send to Kindle"
+		page.note = "Email not sent."
+	}
+	return page
+}
+
 func shellKindleConfig(fields []formField) (zlib.KindleConfig, error) {
 	port, err := strconv.Atoi(strings.TrimSpace(fields[3].value))
 	if err != nil {
 		return zlib.KindleConfig{}, fmt.Errorf("invalid SMTP port")
 	}
 	security := strings.ToLower(strings.TrimSpace(fields[4].value))
-	return zlib.KindleConfig{To: fields[0].value, From: fields[1].value, SMTPHost: fields[2].value, SMTPPort: port, SMTPSecurity: security}, nil
+	return zlib.KindleConfig{To: fields[0].value, From: fields[1].value, SMTPHost: fields[2].value, SMTPPort: port, SMTPSecurity: security, CheckContent: fields[5].checked}, nil
 }
 func (m *shellModel) saveKindle(fields []formField) tea.Cmd {
 	cfg, err := shellKindleConfig(fields)

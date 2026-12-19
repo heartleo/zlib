@@ -13,14 +13,15 @@ import (
 // shellErrorModel keeps a failed operation and its next action on screen.
 // The shell owns the retry so it can start a fresh, generation-scoped request.
 type shellErrorModel struct {
-	width, height int
-	heading       string
-	note          string
-	title         string
-	subtitle      string
-	detail        string
-	retry         bool
-	selectedRetry bool
+	width, height  int
+	heading        string
+	kindleProgress string // Completed EPUB check, shown above the error.
+	note           string
+	title          string
+	subtitle       string
+	detail         string
+	retry          bool
+	selectedRetry  bool
 	// signInPath, when set, makes Enter sign in again and resume importing that
 	// file; selectedSignIn records the choice for the shell.
 	signInPath     string
@@ -63,6 +64,7 @@ func (m shellErrorModel) View() tea.View {
 	if note != "" {
 		body += "\n\n  " + note
 	}
+	body = kindleProgress(m.kindleProgress, m.width, m.height, strings.Count(body, "\n")+1) + body
 	if m.signInPath != "" {
 		return screenView(m.width, m.height, heading, m.subtitle, body, "", uiKey("enter", "sign in again"), uiKey("esc", "back"))
 	}

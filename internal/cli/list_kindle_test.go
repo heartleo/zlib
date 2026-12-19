@@ -76,10 +76,13 @@ func TestListKindleShortcutDownloadsAndSendsWithoutDialogs(t *testing.T) {
 				t.Fatalf("download completion opened %q, want Kindle send", m.kind)
 			}
 			oldGeneration := m.generation
-			m, cmd = shellStep(m, shellEvent{generation: m.generation, msg: kindleSendDoneMsg{}})
+			m, cmd = shellStep(m, shellEvent{generation: m.generation, msg: kindleSendDoneMsg{warnings: []string{"Invalid UTF-8"}}})
 			m = finishListTransition(t, m, cmd)
 			if m.kind != "download" || m.page.(downloadModel).autoKindle || !strings.Contains(ansi.Strip(m.View().Content), "Email sent to Kindle") {
 				t.Fatal("send did not return to a reusable saved-file page")
+			}
+			if !strings.Contains(ansi.Strip(m.View().Content), "Warning: Invalid UTF-8") {
+				t.Fatal("missing content warning")
 			}
 			m, _ = shellStep(m, shellEvent{generation: oldGeneration, msg: kindleSendDoneMsg{}})
 			m, cmd = shellStep(m, key("esc"))

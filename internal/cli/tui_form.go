@@ -10,10 +10,10 @@ import (
 )
 
 type formField struct {
-	label, value, hint string
-	secret             bool
-	options, selected  []string
-	validate           func(string) error
+	label, value, hint        string
+	secret, checkbox, checked bool
+	options, selected         []string
+	validate                  func(string) error
 }
 
 type formModel struct {

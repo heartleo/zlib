@@ -18,13 +18,16 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/heartleo/zlib/internal/ebookmeta"
 )
 
 type KindleConfig struct {
-	To       string `json:"to"`
-	From     string `json:"from"`
-	SMTPHost string `json:"smtp_host"`
-	SMTPPort int    `json:"smtp_port"`
+	CheckContent bool   `json:"check_content,omitempty"`
+	To           string `json:"to"`
+	From         string `json:"from"`
+	SMTPHost     string `json:"smtp_host"`
+	SMTPPort     int    `json:"smtp_port"`
 	// SMTPSecurity is SMTPSecurityTLS or SMTPSecuritySTARTTLS. Empty picks the
 	// port's standard mode; see Security.
 	SMTPSecurity string `json:"smtp_security,omitempty"`
@@ -88,30 +91,73 @@ func SendToKindle(filePath string, cfg KindleConfig, smtpPassword string) error 
 // SendToKindleContext sends an attachment and stops local work when ctx is
 // cancelled. Cancellation cannot retract a message already accepted by SMTP.
 func SendToKindleContext(ctx context.Context, filePath string, cfg KindleConfig, smtpPassword string) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("%w: %w", ErrSMTPSend, err)
-	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	if strings.TrimSpace(smtpPassword) == "" {
-		return fmt.Errorf("smtp password is required")
-	}
-	if err := validateKindleAttachment(filePath, cfg); err != nil {
-		return err
-	}
+	return SendToKindleWithWarnings(ctx, filePath, cfg, smtpPassword, nil)
+}
 
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("%w: %w", ErrSMTPSend, err)
+// SendToKindleWithWarnings reports optional content diagnostics before SMTP.
+// The callback runs synchronously and does not affect delivery.
+func SendToKindleWithWarnings(ctx context.Context, filePath string, cfg KindleConfig, smtpPassword string, warn func(string)) error {
+	delivery, warnings, err := PrepareKindleDelivery(ctx, filePath, cfg, smtpPassword)
+	if warn != nil {
+		for _, w := range warnings {
+			warn(w)
+		}
 	}
-	msg, err := buildKindleMessage(filePath, cfg)
 	if err != nil {
 		return err
 	}
+	return delivery.Send(ctx)
+}
 
+// KindleDelivery holds the exact message prepared from the inspected bytes.
+type KindleDelivery struct {
+	cfg     KindleConfig
+	auth    smtp.Auth
+	message []byte
+}
+
+// PrepareKindleDelivery validates and builds an attachment without contacting
+// SMTP. Content warnings are advisory and do not prevent delivery.
+func PrepareKindleDelivery(ctx context.Context, filePath string, cfg KindleConfig, smtpPassword string) (*KindleDelivery, []string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(smtpPassword) == "" {
+		return nil, nil, fmt.Errorf("smtp password is required")
+	}
+	if err := validateKindleAttachment(filePath, cfg); err != nil {
+		return nil, nil, err
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
+	}
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, nil, err
+	}
+	var warnings []string
+	if cfg.ChecksEPUB(filePath) {
+		warnings = ebookmeta.CheckEPUBContent(bytes.NewReader(data), int64(len(data)))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, warnings, fmt.Errorf("%w: %w", ErrSMTPSend, err)
+	}
+	return &KindleDelivery{
+		cfg:     cfg,
+		auth:    smtp.PlainAuth("", cfg.From, smtpPassword, cfg.SMTPHost),
+		message: buildKindleMessage(filepath.Base(filePath), cfg, data),
+	}, warnings, nil
+}
+
+// Send submits the prepared message without reopening the attachment.
+func (d *KindleDelivery) Send(ctx context.Context) error {
+	cfg := d.cfg
 	security := cfg.Security()
-	auth := smtp.PlainAuth("", cfg.From, smtpPassword, cfg.SMTPHost)
-	if err := sendMailContext(ctx, cfg.SMTPHost, cfg.SMTPPort, security == SMTPSecurityTLS, auth, cfg.From, cfg.To, msg); err != nil {
+	if err := sendMailContext(ctx, cfg.SMTPHost, cfg.SMTPPort, security == SMTPSecurityTLS, d.auth, cfg.From, cfg.To, d.message); err != nil {
 		addr := net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(cfg.SMTPPort))
 		return fmt.Errorf("%w: %s (smtp_security %s): %w%s", ErrSMTPSend, addr, security, err, smtpModeHint(security, err))
 	}
@@ -298,13 +344,12 @@ func estimateBase64MessageSize(fileSize int64) int64 {
 	return encodedLen + lineCount*base64LineBreakLength
 }
 
-func buildKindleMessage(filePath string, cfg KindleConfig) ([]byte, error) {
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, err
-	}
+// ChecksEPUB reports whether the attachment gets the optional content check.
+func (c KindleConfig) ChecksEPUB(path string) bool {
+	return c.CheckContent && strings.EqualFold(filepath.Ext(path), ".epub")
+}
 
-	filename := filepath.Base(filePath)
+func buildKindleMessage(filename string, cfg KindleConfig, data []byte) []byte {
 	const boundary = "zlib-kindle-boundary"
 
 	var buf bytes.Buffer
@@ -336,7 +381,7 @@ func buildKindleMessage(filePath string, cfg KindleConfig) ([]byte, error) {
 	}
 
 	fmt.Fprintf(&buf, "--%s--\r\n", boundary)
-	return buf.Bytes(), nil
+	return buf.Bytes()
 }
 
 func buildAttachmentHeader(filename string) string {

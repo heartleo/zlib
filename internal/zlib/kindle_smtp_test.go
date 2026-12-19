@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/http/httptest"
@@ -457,5 +458,83 @@ func TestSendToKindleSucceedsOnceTheServerAcceptedTheMessage(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatalf("SendToKindle() = %v after the server accepted the message; a retry would send it twice", err)
+	}
+}
+
+func TestKindleContentWarningsDoNotBlockDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		check, warn bool
+	}{{"default.epub", false, false}, {"broken.EPUB", true, true}, {"book.pdf", true, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tc.name)
+			data := []byte("fixture: malformed package")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			f := startFakeSMTP(t, smtpTestTLS(t), true, false)
+			cfg := kindleTestConfig(f.port, SMTPSecurityTLS)
+			cfg.CheckContent = tc.check
+			var warnings []string
+			err := SendToKindleWithWarnings(t.Context(), path, cfg, "fixture", func(w string) { warnings = append(warnings, w) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(warnings) > 0) != tc.warn {
+				t.Fatalf("warnings = %v", warnings)
+			}
+			if s := <-f.sessions; !strings.Contains(s.data, base64.StdEncoding.EncodeToString(data)) {
+				t.Fatal("original attachment not delivered")
+			}
+		})
+	}
+}
+
+func TestPrepareKindleDeliveryDefersSMTPAndFreezesCheckedBytes(t *testing.T) {
+	f := startFakeSMTP(t, smtpTestTLS(t), true, false)
+	cfg := kindleTestConfig(f.port, SMTPSecurityTLS)
+	cfg.CheckContent = true
+	path := kindleTestFile(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery, warnings, err := PrepareKindleDelivery(t.Context(), path, cfg, "fixture")
+	if err != nil || len(warnings) == 0 {
+		t.Fatalf("expected a prepared message with a warning, got %v, %v", warnings, err)
+	}
+	select {
+	case <-f.accepted:
+		t.Fatal("preparation opened an SMTP connection")
+	default:
+	}
+	if err := os.WriteFile(path, []byte("changed after checking"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := delivery.Send(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-f.sessions; !strings.Contains(s.data, base64.StdEncoding.EncodeToString(before)) {
+		t.Fatal("SMTP did not send the bytes inspected by the check")
+	}
+}
+
+func TestPreparedKindleDeliveryCanceledBeforeSend(t *testing.T) {
+	f := startFakeSMTP(t, smtpTestTLS(t), true, false)
+	cfg := kindleTestConfig(f.port, SMTPSecurityTLS)
+	cfg.CheckContent = true
+	delivery, _, err := PrepareKindleDelivery(t.Context(), kindleTestFile(t), cfg, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := delivery.Send(ctx); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrSMTPSend) {
+		t.Fatalf("expected canceled send, got %v", err)
+	}
+	select {
+	case <-f.accepted:
+		t.Fatal("canceled send opened an SMTP connection")
+	default:
 	}
 }

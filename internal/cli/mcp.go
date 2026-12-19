@@ -754,8 +754,8 @@ func handleMCPDownloadBook(ctx context.Context, req *mcp.CallToolRequest, in mcp
 	}
 	var toolRes *mcp.CallToolResult
 	if in.SendToKindle {
-		to, err := sendFileToKindlePlain(ctx, path)
-		out.Kindle = &kindleResult{Sent: err == nil, To: to}
+		to, warnings, err := sendFileToKindlePlain(ctx, path)
+		out.Kindle = &kindleResult{Sent: err == nil, To: to, Warnings: warnings}
 		if err != nil {
 			out.Kindle.Error = formatMCPErrorText(err)
 			toolRes = &mcp.CallToolResult{IsError: true}
@@ -883,11 +883,11 @@ func handleMCPSendToKindle(ctx context.Context, _ *mcp.CallToolRequest, in mcpSe
 			return nil, kindleResult{}, formatMCPError(err)
 		}
 	}
-	to, err := sendFileToKindlePlain(ctx, expanded)
+	to, warnings, err := sendFileToKindlePlain(ctx, expanded)
 	if err != nil {
 		return nil, kindleResult{}, formatMCPError(err)
 	}
-	return nil, kindleResult{Sent: true, To: to}, nil
+	return nil, kindleResult{Sent: true, To: to, Warnings: warnings}, nil
 }
 
 func handleMCPImportToWeRead(ctx context.Context, _ *mcp.CallToolRequest, in mcpImportToWeReadInput) (*mcp.CallToolResult, wereadImportOutput, error) {

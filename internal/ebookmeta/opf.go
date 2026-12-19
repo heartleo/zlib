@@ -42,6 +42,7 @@ type opfDoc struct {
 	dcPrefix     string // "" when the DC namespace is not bound
 	opfAttrPrefx string // "" when the OPF namespace has no prefix
 
+	spine       []string // itemref IDs in reading order
 	items       []*opfElem
 	manifestEnd int64 // offset of </manifest>, or -1
 	ids         map[string]bool
@@ -103,6 +104,8 @@ func parseOPF(data []byte) (*opfDoc, error) {
 				collectBindings(t, bindings)
 			case depth == 1 && t.Name.Local == "manifest" && inManifest < 0:
 				inManifest = depth
+			case depth == 2 && stack[1] == "spine" && t.Name.Local == "itemref":
+				d.spine = append(d.spine, attrValue(t, "idref"))
 			case cur == nil && inMetadata >= 0 && (depth == inMetadata+1 ||
 				depth == inMetadata+2 && isLegacyMetaGroup(stack[inMetadata+1])):
 				if isLegacyMetaGroup(t.Name.Local) {

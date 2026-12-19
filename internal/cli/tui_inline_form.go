@@ -76,6 +76,9 @@ func (m *inlineForm) focus(index int) tea.Cmd {
 		}
 	}
 	m.cursor = (index + len(m.fields) + 1) % (len(m.fields) + 1)
+	if m.cursor < len(m.fields) && m.fields[m.cursor].checkbox {
+		return nil
+	}
 	if m.cursor < len(m.fields) && len(m.fields[m.cursor].options) == 0 {
 		return m.inputs[m.cursor].Focus()
 	}
@@ -107,6 +110,11 @@ func (m inlineForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch k.String() {
 		case "esc", "ctrl+c":
 			return m, tea.Quit
+		case "space":
+			if m.cursor < len(m.fields) && m.fields[m.cursor].checkbox {
+				m.fields[m.cursor].checked = !m.fields[m.cursor].checked
+				return m, nil
+			}
 		case "tab", "enter":
 			if k.String() == "enter" && m.cursor == len(m.fields) {
 				cmd := m.submit()
@@ -130,7 +138,7 @@ func (m inlineForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	}
-	if m.cursor < len(m.fields) && len(m.fields[m.cursor].options) == 0 {
+	if m.cursor < len(m.fields) && !m.fields[m.cursor].checkbox && len(m.fields[m.cursor].options) == 0 {
 		var cmd tea.Cmd
 		before := m.inputs[m.cursor].Value()
 		m.inputs[m.cursor], cmd = m.inputs[m.cursor].Update(msg)
@@ -146,10 +154,19 @@ func (m inlineForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func checkboxMark(checked bool) string {
+	if checked {
+		return "[✓]"
+	}
+	return "[ ]"
+}
+
 func (m inlineForm) View() tea.View {
 	var lines []string
 	for i, f := range m.fields {
-		if len(f.options) == 0 {
+		if f.checkbox {
+			lines = append(lines, selectionRow(checkboxMark(f.checked)+" "+f.label, i == m.cursor, m.width))
+		} else if len(f.options) == 0 {
 			lines = append(lines, f.label, m.inputs[i].View())
 		} else {
 			lines = append(lines, m.choices[i].View())
@@ -159,7 +176,9 @@ func (m inlineForm) View() tea.View {
 	focused := m.cursor == len(m.fields)
 	lines = append(lines, renderActionButton(m.action, focused, false))
 	bindings := []keys.Binding{uiKey("esc", "cancel"), uiKey("tab", "next"), uiKey("shift+tab", "previous"), uiKey("enter", "continue"), uiKey("ctrl+s", strings.ToLower(m.action))}
-	if m.cursor < len(m.fields) && len(m.fields[m.cursor].options) > 0 {
+	if m.cursor < len(m.fields) && m.fields[m.cursor].checkbox {
+		bindings = append([]keys.Binding{uiKey("space", "toggle")}, bindings...)
+	} else if m.cursor < len(m.fields) && len(m.fields[m.cursor].options) > 0 {
 		bindings = append(bindings, uiKey("↑/↓", "format"), uiKey("space", "toggle"), uiKey("ctrl+a", "all / none"))
 	}
 	return screenView(m.width, m.height, m.title, "", strings.Join(lines, "\n"), m.message, bindings...)

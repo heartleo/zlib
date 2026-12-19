@@ -95,12 +95,6 @@ func TestKindleConfigValidate(t *testing.T) {
 }
 
 func TestBuildKindleMessageEncodesUnicodeFilename(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "三体.epub")
-	if err := os.WriteFile(path, []byte("test"), 0600); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
-
 	cfg := KindleConfig{
 		To:       "device@kindle.com",
 		From:     "user@example.com",
@@ -108,11 +102,7 @@ func TestBuildKindleMessageEncodesUnicodeFilename(t *testing.T) {
 		SMTPPort: 587,
 	}
 
-	msg, err := buildKindleMessage(path, cfg)
-	if err != nil {
-		t.Fatalf("buildKindleMessage() error = %v", err)
-	}
-
+	msg := buildKindleMessage("三体.epub", cfg, []byte("test"))
 	text := string(msg)
 	if !strings.Contains(text, "filename*=UTF-8''%E4%B8%89%E4%BD%93.epub") {
 		t.Fatalf("buildKindleMessage() missing RFC 2231 filename encoding: %s", text)
