@@ -98,3 +98,20 @@ func TestKindleCheckSkipped(t *testing.T) {
 		}
 	}
 }
+
+func TestKindleSMTPFailureSurvivesResize(t *testing.T) {
+	m := kindleSendModel{filePath: "book.epub", checked: true,
+		err: errors.New("smtp send failed: smtp.example.com:587 (smtp_security starttls): 451 temporary failure while processing message")}
+	page := m.failurePage()
+	for _, height := range []int{24, 10, 9, 8, 24} {
+		next, _ := page.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+		page = next.(shellErrorModel)
+		view := ansi.Strip(page.View().Content)
+		for _, want := range []string{"EPUB content check passed", "Kindle send failed", "451", "processing message", "Check your Kindle inbox"} {
+			if !strings.Contains(view, want) {
+				t.Errorf("80x%d missing %q: %s", height, want, view)
+				break
+			}
+		}
+	}
+}

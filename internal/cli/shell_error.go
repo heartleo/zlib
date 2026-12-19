@@ -15,7 +15,7 @@ import (
 type shellErrorModel struct {
 	width, height  int
 	heading        string
-	kindleProgress string // Completed EPUB check, shown above the error.
+	kindleProgress string // Completed EPUB check.
 	note           string
 	title          string
 	subtitle       string
@@ -53,7 +53,8 @@ func (m shellErrorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m shellErrorModel) View() tea.View {
 	message := lipgloss.NewStyle().Foreground(currentTheme.Error).Render(m.title)
-	body := "  " + message + "\n\n" + strings.Join(wrapIndented(bookCell(m.detail), m.width, "  ", lipgloss.NewStyle()), "\n")
+	detail := wrapIndented(bookCell(m.detail), m.width, "  ", lipgloss.NewStyle())
+	body := "  " + message + "\n\n" + strings.Join(detail, "\n")
 	if m.retry {
 		return screenView(m.width, m.height, "Download", m.subtitle, body, "", uiKey("r", "retry"), uiKey("esc", "back"))
 	}
@@ -64,7 +65,16 @@ func (m shellErrorModel) View() tea.View {
 	if note != "" {
 		body += "\n\n  " + note
 	}
-	if m.kindleProgress != "" && (m.height == 0 || m.height >= 8) {
+	if m.kindleProgress != "" {
+		// Keep the SMTP reason visible when the check and spacer rows do not fit.
+		if m.height > 0 && strings.Count(body, "\n")+2 > m.height-6 {
+			lines := append([]string{"  " + message}, detail...)
+			if note != "" {
+				lines = append(lines, wrapIndented(note, m.width, "  ", lipgloss.NewStyle())...)
+			}
+			return tightScreenView(m.width, m.height, heading, m.subtitle, lines, m.kindleProgress, uiKey("esc", "back"))
+		}
+
 		body = "  " + m.kindleProgress + "\n" + body
 	}
 	if m.signInPath != "" {
