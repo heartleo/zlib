@@ -906,7 +906,7 @@ func (m *shellModel) completed() tea.Cmd {
 			if autoKindle {
 				return m.sendKindle(page.savedPath)
 			}
-			return m.open("kindle-confirm", shellConfirm{title: "Send to Kindle?", detail: filepath.Base(page.savedPath), action: "Send"})
+			return m.confirmKindle(page.savedPath)
 		} else if page.sendToWeRead {
 			page.sendToWeRead = false
 			page.completeAction = 0
@@ -947,7 +947,7 @@ func (m *shellModel) completed() tea.Cmd {
 			if m.kind == "weread-error" {
 				return m.returnToDownloadCompletion(noticeError, "WeRead import failed")
 			}
-			return m.returnToDownloadCompletion(noticeError, "Kindle send failed")
+			return m.returnToDownloadCompletion(noticeError, page.title)
 		}
 		m.restore()
 		return nil
@@ -1012,12 +1012,13 @@ func (m *shellModel) completed() tea.Cmd {
 	case kindleSendModel:
 		if page.err != nil {
 			m.commandErr = page.err
-			return m.open("kindle-error", shellErrorModel{title: "Kindle send failed", subtitle: bookCell(page.filePath), detail: page.err.Error()})
+			return m.open("kindle-error", page.failurePage())
 		} else if m.deliveryReturn != nil {
-			return m.returnToDownloadCompletion(noticeSuccess, "Email sent to Kindle")
+			m.deliveryReturn.completeOffset = 0
+			return m.returnToDownloadCompletion(noticeSuccess, page.successMessage())
 		} else {
 			path, _ := filepath.Abs(page.filePath)
-			m.openInfo("Email sent to Kindle", "File\n"+bookCell(path)+"\n\nTo\n"+bookCell(page.cfg.To))
+			m.openInfo(page.successMessage(), "File\n"+bookCell(path)+"\n\nTo\n"+bookCell(page.cfg.To))
 		}
 		return nil
 	case shellConfirm:

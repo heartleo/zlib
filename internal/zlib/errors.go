@@ -17,6 +17,7 @@ var (
 	ErrPhraseMinWords = errors.New("zlibrary: phrase search requires at least 2 words")
 	ErrUnsupported    = errors.New("zlibrary: feature unavailable in EAPI")
 	ErrDownloadFailed = errors.New("zlibrary: download failed")
+	ErrKindleContent  = errors.New("EPUB content check failed. Email not sent.")
 	// ErrSMTPSend wraps every failure to deliver a Send-to-Kindle email after
 	// the message was built, so the CLI can show the SMTP cause verbatim.
 	ErrSMTPSend = errors.New("zlibrary: smtp send failed")

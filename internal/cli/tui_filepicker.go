@@ -24,7 +24,7 @@ var (
 	kindleTarget = sendTarget{
 		title:        "Send to Kindle",
 		confirmTitle: "Send to Kindle?",
-		note:         "Send this file using your saved Kindle settings.",
+		check:        func(path string) (string, error) { return kindleConfirmationNote(path), nil },
 		action:       "Send",
 		unsupported:  "Unsupported file type. Choose an EPUB, PDF or another Kindle-supported file.",
 		allowed:      kindleAllowedTypes,

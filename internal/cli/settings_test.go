@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/heartleo/zlib/internal/config"
 	zlib "github.com/heartleo/zlib/internal/zlib"
 )
 
@@ -24,13 +25,13 @@ func TestSettingsCommandRoutesAndJSON(t *testing.T) {
 		args  []string
 		count int
 	}{
-		{[]string{"config"}, 17}, {[]string{"config", "network"}, 2},
+		{[]string{"config"}, 18}, {[]string{"config", "network"}, 2},
 		{[]string{"config", "metadata"}, 5}, {[]string{"config", "metadata", "google-key"}, 1}, {[]string{"config", "metadata", "sources"}, 1}, {[]string{"config", "metadata", "results"}, 1}, {[]string{"config", "metadata", "filename"}, 1}, {[]string{"config", "metadata", "weread-key"}, 1},
 		{[]string{"config", "network", "domain"}, 1}, {[]string{"config", "network", "proxy"}, 1},
 		{[]string{"config", "download"}, 2}, {[]string{"config", "download", "directory"}, 1},
 		{[]string{"config", "download", "retries"}, 1},
 		{[]string{"config", "search"}, 1}, {[]string{"config", "search", "extensions"}, 1},
-		{[]string{"config", "kindle"}, 5}, {[]string{"config", "kindle", "to"}, 1},
+		{[]string{"config", "kindle"}, 6}, {[]string{"config", "kindle", "to"}, 1},
 		{[]string{"config", "kindle", "from"}, 1}, {[]string{"config", "kindle", "host"}, 1},
 		{[]string{"config", "kindle", "port"}, 1}, {[]string{"config", "kindle", "security"}, 1},
 		{[]string{"config", "weread"}, 2}, {[]string{"config", "weread", "account"}, 1},
@@ -465,5 +466,52 @@ func TestSettingsProbeFailureAndCancel(t *testing.T) {
 	m = next.(settingsModel)
 	if _, stale := m.checks["stale"]; m.page != "network" || stale {
 		t.Fatal("cancelled probe updated page")
+	}
+}
+
+func TestKindleContentCheckbox(t *testing.T) {
+	isolateConfigHome(t)
+	store := testSettingsStore(t)
+	store.kindle = config.KindleConfigPath()
+	if err := config.SaveKindleConfig(zlib.KindleConfig{To: "reader@kindle.com", From: "sender@example.com", SMTPHost: "smtp.example.com", SMTPPort: 587}); err != nil {
+		t.Fatal(err)
+	}
+	shell := newShellModel()
+	shell.openKindle("config")
+	form := shell.page.(inlineForm)
+	for range 5 {
+		next, _ := form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+		form = next.(inlineForm)
+	}
+	view := ansi.Strip(form.View().Content)
+	if !strings.Contains(view, "[ ] Check EPUB content before sending") || !strings.Contains(view, "Save") {
+		t.Fatalf("missing checkbox or Save at 80x24: %s", view)
+	}
+	next, _ := form.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	form = next.(inlineForm)
+	shell.saveKindle(form.fields)
+	for _, tc := range []struct {
+		want bool
+		key  tea.KeyPressMsg
+	}{{true, tea.KeyPressMsg{Code: tea.KeySpace}}, {false, key("enter")}} {
+		m, err := newSettingsModel(t.Context(), store, "kindle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.cursor = slices.Index(kindleSettingKeys, kindleCheckKey)
+		if !strings.Contains(ansi.Strip(m.View().Content), "Check EPUB content before sending") {
+			t.Fatal("missing EPUB check label")
+		}
+		if m.kindle.CheckContent != tc.want {
+			t.Fatalf("expected check_content %t", tc.want)
+		}
+		next, _ = m.Update(tc.key)
+		if next.(settingsModel).page != "kindle" {
+			t.Fatal("toggle left Kindle settings")
+		}
+	}
+	shell.openKindle("config")
+	if !strings.Contains(ansi.Strip(shell.page.View().Content), "[✓] Check EPUB content before sending") {
+		t.Fatal("checkbox did not persist")
 	}
 }

@@ -13,14 +13,15 @@ import (
 // shellErrorModel keeps a failed operation and its next action on screen.
 // The shell owns the retry so it can start a fresh, generation-scoped request.
 type shellErrorModel struct {
-	width, height int
-	heading       string
-	note          string
-	title         string
-	subtitle      string
-	detail        string
-	retry         bool
-	selectedRetry bool
+	width, height  int
+	heading        string
+	kindleProgress string // Completed EPUB check.
+	note           string
+	title          string
+	subtitle       string
+	detail         string
+	retry          bool
+	selectedRetry  bool
 	// signInPath, when set, makes Enter sign in again and resume importing that
 	// file; selectedSignIn records the choice for the shell.
 	signInPath     string
@@ -52,7 +53,8 @@ func (m shellErrorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m shellErrorModel) View() tea.View {
 	message := lipgloss.NewStyle().Foreground(currentTheme.Error).Render(m.title)
-	body := "  " + message + "\n\n" + strings.Join(wrapIndented(bookCell(m.detail), m.width, "  ", lipgloss.NewStyle()), "\n")
+	detail := wrapIndented(bookCell(m.detail), m.width, "  ", lipgloss.NewStyle())
+	body := "  " + message + "\n\n" + strings.Join(detail, "\n")
 	if m.retry {
 		return screenView(m.width, m.height, "Download", m.subtitle, body, "", uiKey("r", "retry"), uiKey("esc", "back"))
 	}
@@ -62,6 +64,18 @@ func (m shellErrorModel) View() tea.View {
 	}
 	if note != "" {
 		body += "\n\n  " + note
+	}
+	if m.kindleProgress != "" {
+		// Keep the SMTP reason visible when the check and spacer rows do not fit.
+		if m.height > 0 && strings.Count(body, "\n")+2 > m.height-6 {
+			lines := append([]string{"  " + message}, detail...)
+			if note != "" {
+				lines = append(lines, wrapIndented(note, m.width, "  ", lipgloss.NewStyle())...)
+			}
+			return tightScreenView(m.width, m.height, heading, m.subtitle, lines, m.kindleProgress, uiKey("esc", "back"))
+		}
+
+		body = "  " + m.kindleProgress + "\n" + body
 	}
 	if m.signInPath != "" {
 		return screenView(m.width, m.height, heading, m.subtitle, body, "", uiKey("enter", "sign in again"), uiKey("esc", "back"))

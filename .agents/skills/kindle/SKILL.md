@@ -49,7 +49,10 @@ result, check the failure before retrying to avoid duplicate messages.
 | Attachment too large | Report the size error; encoding adds overhead to the SMTP message |
 | Send succeeded, book missing | Check recipient, Amazon's approved sender list and any delivery response email |
 
-The current CLI validates file types and size before sending. It rejects MOBI.
+The CLI validates file types and size before sending. It rejects MOBI.
+The optional EPUB content check in Kindle settings defaults to off. When
+enabled, a failed or incomplete check stops delivery before SMTP. Report the
+reason and do not retry or disable the check without a user request.
 From v0.0.11, `smtp_security` selects `tls` (SSL/TLS on connect) or `starttls`.
 When it is empty, port 465 means `tls` and any other port means `starttls`.
 Earlier versions support only STARTTLS (check `zlib version`). TLS is always
