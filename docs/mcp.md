@@ -205,6 +205,12 @@ History metadata failures return an error instead of an incomplete filtered
 list. Restart the server after changing environment or proxy settings; account
 sessions are reread on each call.
 
+`search_books` [retries gateway errors](troubleshooting.md#search-gateway-errors)
+up to twice. If all three attempts fail with gateway errors, keep the successful
+results and retry only that query later. A successful search with no matches returns
+`"books": []`. If a search succeeded but the agent never downloaded the book,
+check [which command or tool ran](agents.md#search-succeeded-but-no-book-was-saved).
+
 Book lists return `id`, `name`, `authors`, `publisher`, `year`, `language`,
 `extension`, `size` and `rating`; `get_book` adds ISBNs, edition, pages,
 categories and description. Error messages show only the scheme and host of any

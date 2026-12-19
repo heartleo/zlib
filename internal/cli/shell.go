@@ -67,10 +67,8 @@ type shellModel struct {
 	// resume is the command to rerun once the domain page closes, after the
 	// user chose to change domain from a connection error.
 	resume string
-	// resized holds what the page asked to run when the shell resized it, until
-	// Update returns it. The shell resizes pages from methods that return no
-	// command, such as restore.
-	resized tea.Cmd
+	// pageCmd queues work from resizePage and restore until Update returns.
+	pageCmd tea.Cmd
 }
 
 const shellNoticeTTL = 5 * time.Second
@@ -161,10 +159,18 @@ func shellCmd(generation int, cmd tea.Cmd) tea.Cmd {
 		return shellEvent{generation, msg}
 	}
 }
-func (m *shellModel) open(kind string, page tea.Model) tea.Cmd {
-	if doctor, ok := m.page.(doctorPageModel); ok {
-		doctor.stop()
+
+func (m *shellModel) stopPageWork() {
+	switch page := m.page.(type) {
+	case doctorPageModel:
+		page.stop()
+	case searchSelectModel:
+		page.stopSearch()
 	}
+}
+
+func (m *shellModel) open(kind string, page tea.Model) tea.Cmd {
+	m.stopPageWork()
 	if m.kind == "list" && m.page != nil && m.previous == nil {
 		m.previous = m.page
 	}
@@ -201,9 +207,7 @@ func (m *shellModel) open(kind string, page tea.Model) tea.Cmd {
 	return tea.Batch(shellCmd(m.generation, resize), shellCmd(m.generation, page.Init()))
 }
 func (m *shellModel) home() {
-	if doctor, ok := m.page.(doctorPageModel); ok {
-		doctor.stop()
-	}
+	m.stopPageWork()
 	m.generation++
 	m.page = nil
 	m.kind = ""
@@ -226,16 +230,20 @@ func (m *shellModel) openInfo(title, content string) {
 	m.status = content
 }
 func (m *shellModel) restore() {
-	if doctor, ok := m.page.(doctorPageModel); ok {
-		doctor.stop()
-	}
 	old := m.previous
 	m.previous = nil
 	if old == nil {
 		m.home()
 		return
 	}
+	m.stopPageWork()
 	m.generation++
+	// The old generation's result will be discarded. Resume the pending
+	// page with the same query and filters under the new generation.
+	if list, ok := old.(searchSelectModel); ok {
+		m.pageCmd = tea.Batch(m.pageCmd, shellCmd(m.generation, list.resumeSearch()))
+		old = list
+	}
 	m.page = old
 	m.kind = "list"
 	m.typing = false
@@ -309,7 +317,7 @@ func (m *shellModel) resizePage() {
 	if m.page != nil {
 		var cmd tea.Cmd
 		m.page, cmd = m.page.Update(tea.WindowSizeMsg{Width: m.width, Height: m.contentHeight()})
-		m.resized = tea.Batch(m.resized, shellCmd(m.generation, cmd))
+		m.pageCmd = tea.Batch(m.pageCmd, shellCmd(m.generation, cmd))
 	}
 }
 
@@ -359,9 +367,9 @@ func (m shellModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	before := m.noticeVersion
 	next, cmd := m.update(msg)
 	m = next.(shellModel)
-	if m.resized != nil {
-		cmd = tea.Batch(cmd, m.resized)
-		m.resized = nil
+	if m.pageCmd != nil {
+		cmd = tea.Batch(cmd, m.pageCmd)
+		m.pageCmd = nil
 	}
 	if m.standalone && m.page == nil && m.kind == "" {
 		if m.status != "" {
@@ -642,9 +650,7 @@ func (m *shellModel) dispatch(value string) tea.Cmd {
 		return nil
 	}
 	if name == "quit" {
-		if doctor, ok := m.page.(doctorPageModel); ok {
-			doctor.stop()
-		}
+		m.stopPageWork()
 		return tea.Quit
 	}
 	m.input.SetValue("")

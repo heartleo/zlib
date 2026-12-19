@@ -59,3 +59,16 @@ type HTTPStatusError struct {
 func (e *HTTPStatusError) Error() string {
 	return fmt.Sprintf("zlibrary: unexpected HTTP status %d at %s", e.StatusCode, e.URL)
 }
+
+// SearchGatewayError retains the last HTTP status for callers without
+// printing a potentially sensitive redirected URL in the retry advice.
+type SearchGatewayError struct {
+	Attempts int
+	Last     *HTTPStatusError
+}
+
+func (e *SearchGatewayError) Error() string {
+	return fmt.Sprintf("Search failed after %d attempts (HTTP %d). Retry this search later.", e.Attempts, e.Last.StatusCode)
+}
+
+func (e *SearchGatewayError) Unwrap() error { return e.Last }
