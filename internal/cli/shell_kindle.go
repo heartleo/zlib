@@ -92,6 +92,10 @@ func (m kindleSendModel) failurePage() shellErrorModel {
 	}
 	var smtpErr *textproto.Error
 	switch {
+	case errors.Is(m.err, zlib.ErrKindleContent):
+		page.heading = "Send to Kindle"
+		page.title = "EPUB content check failed. Email not sent."
+		page.detail = strings.TrimPrefix(page.detail, zlib.ErrKindleContent.Error()+" ")
 	case errors.Is(m.err, errKindleCheckCanceled):
 		page.heading = "Send to Kindle"
 		page.title = "EPUB check canceled"

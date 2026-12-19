@@ -24,13 +24,13 @@ Select **Check EPUB content before sending** in Kindle settings to check
 the reading order and text encoding. The setting (`check_content` in
 `kindle.json`) defaults to off. Other formats skip the check.
 
-When enabled, the interactive sender shows **Checking EPUB content** before
-it connects to the mail server. It then shows **Sending to Kindle** alongside
-the check result. Warnings never change the attachment or stop delivery.
-The check may skip large chapters or stop early to limit memory use.
+When enabled, the sender checks the EPUB before connecting to the mail
+server. If a chapter is missing, its UTF-8 is invalid, or the check cannot
+finish, zlib reports the problem and stops without sending. This includes
+chapters that exceed the check size limits. The original file stays unchanged.
 
-Scripts receive progress and warnings on stderr. Warnings leave stdout and
-the exit status unchanged.
+Only a successful check advances to **Sending to Kindle**. Scripts receive
+diagnostics on stderr and a nonzero exit status if the check fails.
 
 ### SMTP security
 

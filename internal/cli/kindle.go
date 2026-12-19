@@ -11,7 +11,6 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/zlib"
 	"github.com/spf13/cobra"
@@ -87,7 +86,7 @@ func init() {
 // sendDownloadedFileToKindle emails filePath to the configured Kindle address
 // and returns that address. With report it shows the spinner on a terminal
 // and prints the outcome on stdout; without it (--json) stdout stays free for
-// the caller's document and progress and warnings go to stderr.
+// the caller's document and progress and errors go to stderr.
 func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
 	cfg, password, err := kindleDeliverySettings()
 	if err != nil {
@@ -103,7 +102,7 @@ func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
 		}
 		sm := result.(kindleSendModel)
 		if sm.checked {
-			printKindleCheckResult(sm.warnings)
+			fmt.Fprintln(os.Stderr, kindleCheckPassed)
 		}
 		if sm.err != nil {
 			return "", sm.err
@@ -114,12 +113,12 @@ func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
 		if check {
 			lipgloss.Fprintln(os.Stderr, kindleChecking)
 		}
-		delivery, warnings, err := zlib.PrepareKindleDelivery(ctx, filePath, cfg, password)
+		delivery, err := zlib.PrepareKindleDelivery(ctx, filePath, cfg, password)
 		if err != nil {
 			return "", err
 		}
 		if check {
-			printKindleCheckResult(warnings)
+			fmt.Fprintln(os.Stderr, kindleCheckPassed)
 		}
 		lipgloss.Fprintln(os.Stderr, kindleSending)
 		if err := delivery.Send(ctx); err != nil {
@@ -141,15 +140,6 @@ const (
 	kindleSending     = "Sending to Kindle..."
 )
 
-func printKindleCheckResult(warnings []string) {
-	if len(warnings) == 0 {
-		fmt.Fprintln(os.Stderr, kindleCheckPassed)
-	}
-	for _, w := range warnings {
-		fmt.Fprintln(os.Stderr, "Warning:", w)
-	}
-}
-
 func kindleDeliverySettings() (zlib.KindleConfig, string, error) {
 	cfg, err := config.LoadKindleConfig()
 	if err != nil {
@@ -167,22 +157,15 @@ func kindleDeliverySettings() (zlib.KindleConfig, string, error) {
 
 // sendFileToKindlePlain sends filePath via SMTP without writing to stdout or
 // stderr, keeping stdio clean for MCP JSON-RPC frames.
-func sendFileToKindlePlain(ctx context.Context, filePath string) (string, []string, error) {
+func sendFileToKindlePlain(ctx context.Context, filePath string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return "", nil, err
+		return "", err
 	}
 	cfg, password, err := kindleDeliverySettings()
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
-	warnings, err := sendKindleCollectWarnings(ctx, filePath, cfg, password)
-	return cfg.To, warnings, err
-}
-
-func sendKindleCollectWarnings(ctx context.Context, path string, cfg zlib.KindleConfig, password string) ([]string, error) {
-	var warnings []string
-	err := zlib.SendToKindleWithWarnings(ctx, path, cfg, password, func(w string) { warnings = append(warnings, w) })
-	return warnings, err
+	return cfg.To, zlib.SendToKindleContext(ctx, filePath, cfg, password)
 }
 
 // — Kindle attachment check and SMTP send —
@@ -198,18 +181,15 @@ type kindleSendModel struct {
 	err               error
 	done              bool
 	checking, checked bool
-	warnings          []string
 }
 
 type kindleCheckedMsg struct {
 	delivery *zlib.KindleDelivery
-	warnings []string
 	err      error
 }
 
 type kindleSendDoneMsg struct {
-	warnings []string
-	err      error
+	err error
 }
 
 func newKindleSendModel(filePath string, cfg zlib.KindleConfig, password string) kindleSendModel {
@@ -233,13 +213,13 @@ func (m kindleSendModel) sendCmd() tea.Cmd {
 	return func() tea.Msg {
 		if m.checking {
 			started := time.Now()
-			delivery, warnings, err := zlib.PrepareKindleDelivery(context.Background(), m.filePath, m.cfg, m.password)
+			delivery, err := zlib.PrepareKindleDelivery(context.Background(), m.filePath, m.cfg, m.password)
 			// Keep fast checks visible without delaying scripts or blocking input.
 			time.Sleep(500*time.Millisecond - time.Since(started))
-			return kindleCheckedMsg{delivery: delivery, warnings: warnings, err: err}
+			return kindleCheckedMsg{delivery: delivery, err: err}
 		}
-		warnings, err := sendKindleCollectWarnings(context.Background(), m.filePath, m.cfg, m.password)
-		return kindleSendDoneMsg{warnings: warnings, err: err}
+		err := zlib.SendToKindleContext(context.Background(), m.filePath, m.cfg, m.password)
+		return kindleSendDoneMsg{err: err}
 	}
 }
 
@@ -261,15 +241,12 @@ func (m kindleSendModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.err = msg.err
 			return m, tea.Quit
 		}
-		m.checked, m.warnings = true, msg.warnings
+		m.checked = true
 		return m, func() tea.Msg {
 			return kindleSendDoneMsg{err: msg.delivery.Send(context.Background())}
 		}
 	case kindleSendDoneMsg:
 		m.done, m.err = msg.err == nil, msg.err
-		if !m.checked {
-			m.warnings = msg.warnings
-		}
 		return m, tea.Quit
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
@@ -289,6 +266,11 @@ func (m kindleSendModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m kindleSendModel) View() tea.View {
+	if m.err != nil {
+		page := m.failurePage()
+		page.width, page.height = m.width, m.height
+		return page.View()
+	}
 	action := "stop waiting"
 	if m.checking {
 		action = "cancel"
@@ -301,58 +283,22 @@ func (m kindleSendModel) viewContent() string {
 		return fmt.Sprintf("  %s %s\n", m.spinner.View(), kindleChecking)
 	}
 	sending := fmt.Sprintf("  %s %s\n", m.spinner.View(), kindleSending)
-	return kindleProgress(m.checkResult(), m.width, m.height, 1) + sending
-}
-
-// Keep space for the current operation when several warnings wrap. Recompute
-// on resize so the full details return when the terminal grows.
-func kindleProgress(result string, width, height, reserve int) string {
-	if result == "" {
-		return ""
+	if m.checked && (m.height == 0 || m.height >= 8) {
+		return "  " + m.checkResult() + "\n" + sending
 	}
-	if width == 0 {
-		width = 80
-	}
-	if height == 0 {
-		height = 24
-	}
-	available := height - 6
-	if available < 2 {
-		return ""
-	}
-	if strings.HasPrefix(result, "Warning: ") {
-		count := 1 + strings.Count(result, "\n")
-		result = ansi.Wrap(result, max(1, width-4), "")
-		if strings.Count(result, "\n")+1 > max(1, available-reserve) {
-			result = "EPUB check: 1 warning"
-			if count > 1 {
-				result = fmt.Sprintf("EPUB check: %d warnings", count)
-			}
-		}
-	}
-	return "  " + strings.ReplaceAll(result, "\n", "\n  ") + "\n"
+	return sending
 }
 
 func (m kindleSendModel) checkResult() string {
 	if !m.checked {
 		return ""
 	}
-	if len(m.warnings) > 0 {
-		return "Warning: " + strings.Join(m.warnings, "\nWarning: ")
-	}
 	return colorGreen(symbolSuccess) + " " + kindleCheckPassed
 }
 
 func (m kindleSendModel) successMessage() string {
-	if m.checked && len(m.warnings) == 0 {
+	if m.checked {
 		return "Email sent to Kindle · " + kindleCheckPassed
 	}
 	return "Email sent to Kindle"
-}
-
-func (m kindleSendModel) warningText() string {
-	if len(m.warnings) == 0 {
-		return ""
-	}
-	return "\n\nWarning: " + strings.Join(m.warnings, "\nWarning: ")
 }

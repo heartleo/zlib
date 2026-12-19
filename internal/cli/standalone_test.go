@@ -54,14 +54,11 @@ func TestStandaloneKindlePasswordAndResult(t *testing.T) {
 		t.Fatal("standalone send omitted the masked password prompt")
 	}
 	// Inject SMTP completion; this test never sends mail.
-	m.open("kindle-send", kindleSendModel{filePath: "book.epub", cfg: cfg, done: true, warnings: []string{"Missing EPUB chapter"}})
+	m.open("kindle-send", kindleSendModel{filePath: "book.epub", cfg: cfg, done: true})
 	m, _ = shellStep(m, shellEvent{generation: m.generation, msg: tea.QuitMsg{}})
 	view := ansi.Strip(m.View().Content)
 	if m.kind != "info" || !strings.Contains(view, "Email sent to Kindle") || !strings.Contains(view, cfg.To) || strings.Contains(view, "/ commands") {
 		t.Fatal("send result did not stay on its own page")
-	}
-	if !strings.Contains(view, "Warning: Missing EPUB chapter") {
-		t.Fatal("missing content warning")
 	}
 	_, cmd := shellStep(m, key("esc"))
 	if cmd == nil {

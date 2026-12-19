@@ -64,7 +64,9 @@ func (m shellErrorModel) View() tea.View {
 	if note != "" {
 		body += "\n\n  " + note
 	}
-	body = kindleProgress(m.kindleProgress, m.width, m.height, strings.Count(body, "\n")+1) + body
+	if m.kindleProgress != "" && (m.height == 0 || m.height >= 8) {
+		body = "  " + m.kindleProgress + "\n" + body
+	}
 	if m.signInPath != "" {
 		return screenView(m.width, m.height, heading, m.subtitle, body, "", uiKey("enter", "sign in again"), uiKey("esc", "back"))
 	}

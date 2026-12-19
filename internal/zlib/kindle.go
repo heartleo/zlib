@@ -91,18 +91,7 @@ func SendToKindle(filePath string, cfg KindleConfig, smtpPassword string) error 
 // SendToKindleContext sends an attachment and stops local work when ctx is
 // cancelled. Cancellation cannot retract a message already accepted by SMTP.
 func SendToKindleContext(ctx context.Context, filePath string, cfg KindleConfig, smtpPassword string) error {
-	return SendToKindleWithWarnings(ctx, filePath, cfg, smtpPassword, nil)
-}
-
-// SendToKindleWithWarnings reports optional content diagnostics before SMTP.
-// The callback runs synchronously and does not affect delivery.
-func SendToKindleWithWarnings(ctx context.Context, filePath string, cfg KindleConfig, smtpPassword string, warn func(string)) error {
-	delivery, warnings, err := PrepareKindleDelivery(ctx, filePath, cfg, smtpPassword)
-	if warn != nil {
-		for _, w := range warnings {
-			warn(w)
-		}
-	}
+	delivery, err := PrepareKindleDelivery(ctx, filePath, cfg, smtpPassword)
 	if err != nil {
 		return err
 	}
@@ -117,40 +106,43 @@ type KindleDelivery struct {
 }
 
 // PrepareKindleDelivery validates and builds an attachment without contacting
-// SMTP. Content warnings are advisory and do not prevent delivery.
-func PrepareKindleDelivery(ctx context.Context, filePath string, cfg KindleConfig, smtpPassword string) (*KindleDelivery, []string, error) {
+// SMTP. An enabled content check must pass before a message can be built.
+func PrepareKindleDelivery(ctx context.Context, filePath string, cfg KindleConfig, smtpPassword string) (*KindleDelivery, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
+		return nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
 	}
 	if err := cfg.Validate(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if strings.TrimSpace(smtpPassword) == "" {
-		return nil, nil, fmt.Errorf("smtp password is required")
+		return nil, fmt.Errorf("smtp password is required")
 	}
 	if err := validateKindleAttachment(filePath, cfg); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	if err := ctx.Err(); err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
+		return nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
 	}
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var warnings []string
+
 	if cfg.ChecksEPUB(filePath) {
-		warnings = ebookmeta.CheckEPUBContent(bytes.NewReader(data), int64(len(data)))
+		issues := ebookmeta.CheckEPUBContent(bytes.NewReader(data), int64(len(data)))
+		if len(issues) > 0 {
+			return nil, fmt.Errorf("%w %s", ErrKindleContent, strings.Join(issues, " "))
+		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, warnings, fmt.Errorf("%w: %w", ErrSMTPSend, err)
+		return nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
 	}
 	return &KindleDelivery{
 		cfg:     cfg,
 		auth:    smtp.PlainAuth("", cfg.From, smtpPassword, cfg.SMTPHost),
 		message: buildKindleMessage(filepath.Base(filePath), cfg, data),
-	}, warnings, nil
+	}, nil
 }
 
 // Send submits the prepared message without reopening the attachment.

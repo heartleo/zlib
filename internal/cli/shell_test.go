@@ -1259,19 +1259,14 @@ func TestKindlePickerCheckNotice(t *testing.T) {
 }
 
 func TestKindleAuthFailureShowsContentResult(t *testing.T) {
-	for _, tc := range []struct {
-		warnings []string
-		want     string
-	}{{nil, "EPUB content check passed"}, {[]string{"Missing chapter"}, "Missing chapter"}} {
-		m := newShellModel()
-		m.width, m.height = 80, 24
-		failure := fmt.Errorf("%w: %w", zlib.ErrSMTPSend, &textproto.Error{Code: 535, Msg: "Authentication failed"})
-		m.open("kindle-send", kindleSendModel{filePath: "book.epub", cfg: zlib.KindleConfig{CheckContent: true}, err: failure, checked: true, warnings: tc.warnings})
-		m, _ = shellStep(m, shellEvent{generation: m.generation, msg: tea.QuitMsg{}})
-		view := ansi.Strip(m.View().Content)
-		if !strings.Contains(view, tc.want) || strings.Contains(view, "Check your Kindle inbox") || !strings.Contains(view, "Email not sent") {
-			t.Errorf("incorrect failure feedback: %s", view)
-		}
+	m := newShellModel()
+	m.width, m.height = 80, 24
+	failure := fmt.Errorf("%w: %w", zlib.ErrSMTPSend, &textproto.Error{Code: 535, Msg: "Authentication failed"})
+	m.open("kindle-send", kindleSendModel{filePath: "book.epub", cfg: zlib.KindleConfig{CheckContent: true}, err: failure, checked: true})
+	m, _ = shellStep(m, shellEvent{generation: m.generation, msg: tea.QuitMsg{}})
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "EPUB content check passed") || strings.Contains(view, "Check your Kindle inbox") || !strings.Contains(view, "Email not sent") {
+		t.Errorf("incorrect failure feedback: %s", view)
 	}
 }
 

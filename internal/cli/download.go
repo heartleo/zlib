@@ -77,10 +77,9 @@ type downloadResult struct {
 
 // kindleResult reports the Send to Kindle step of a download.
 type kindleResult struct {
-	Warnings []string `json:"warnings,omitempty"`
-	Sent     bool     `json:"sent"`
-	To       string   `json:"to,omitempty"`
-	Error    string   `json:"error,omitempty"`
+	Sent  bool   `json:"sent"`
+	To    string `json:"to,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 // runDownload executes the download described by m — through the bubbletea
@@ -332,7 +331,6 @@ type downloadModel struct {
 	book zlib.Book
 	// completeMessage reports a delivery outcome on the completion page.
 	completeMessage string
-	kindleWarnings  []string
 	completeTone    noticeTone
 	err             error
 	downloadCh      chan tea.Msg
@@ -478,7 +476,6 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.completeAction = min(max(0, m.completeAction), len(actions)-1)
 			switch msg.String() {
 			case "enter":
-				m.kindleWarnings = nil
 				m.sendToKindle = actions[m.completeAction] == actionSendToKindle
 				m.sendToWeRead = actions[m.completeAction] == actionSendToWeRead
 				m.fixMetadata = actions[m.completeAction] == actionFixMetadata
@@ -565,11 +562,7 @@ func (m downloadModel) View() tea.View {
 
 func (m downloadModel) completeLines() []string {
 	path := strings.NewReplacer("\r", " ", "\n", " ").Replace(ansi.Strip(m.savedPath))
-	text := "Saved to:\n" + path
-	if len(m.kindleWarnings) > 0 {
-		text = "Warning: " + strings.Join(m.kindleWarnings, "\nWarning: ") + "\n" + text
-	}
-	return strings.Split(ansi.Hardwrap(text, max(1, m.width-2), false), "\n")
+	return append([]string{"Saved to:"}, strings.Split(ansi.Hardwrap(path, max(1, m.width-2), false), "\n")...)
 }
 
 func (m downloadModel) maxCompleteOffset() int {
@@ -614,9 +607,6 @@ func (m downloadModel) completeView() tea.View {
 	visible := m.completePathRows()
 	start := min(max(0, m.completeOffset), max(0, len(lines)-visible))
 	status := m.completeMessage
-	if len(m.kindleWarnings) > 0 {
-		status = fmt.Sprintf("Warnings: %d · %s", len(m.kindleWarnings), status)
-	}
 	switch {
 	case status != "" && m.completeTone == noticeSuccess:
 		status = colorGreen(symbolSuccess + " " + status)

@@ -1014,12 +1014,11 @@ func (m *shellModel) completed() tea.Cmd {
 			m.commandErr = page.err
 			return m.open("kindle-error", page.failurePage())
 		} else if m.deliveryReturn != nil {
-			m.deliveryReturn.kindleWarnings = page.warnings
 			m.deliveryReturn.completeOffset = 0
 			return m.returnToDownloadCompletion(noticeSuccess, page.successMessage())
 		} else {
 			path, _ := filepath.Abs(page.filePath)
-			m.openInfo(page.successMessage(), "File\n"+bookCell(path)+"\n\nTo\n"+bookCell(page.cfg.To)+ansi.Hardwrap(page.warningText(), max(1, m.width-4), false))
+			m.openInfo(page.successMessage(), "File\n"+bookCell(path)+"\n\nTo\n"+bookCell(page.cfg.To))
 		}
 		return nil
 	case shellConfirm:

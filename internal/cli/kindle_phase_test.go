@@ -16,7 +16,7 @@ func TestKindleCheckBeforeSending(t *testing.T) {
 	cfg := zlib.KindleConfig{CheckContent: true, To: "reader@kindle.com", From: "sender@example.com", SMTPHost: "smtp.example.com", SMTPPort: 587}
 	for _, tc := range []struct{ name, page, want string }{
 		{"pass", "text", "EPUB content check passed"},
-		{"warning", "bad\x92", "Invalid UTF-8"},
+		{"blocked", "bad\x92", "Invalid UTF-8"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeEPUB(t, "Book", tc.page)
@@ -29,13 +29,30 @@ func TestKindleCheckBeforeSending(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
 				result = m.sendCmd()().(kindleCheckedMsg)
-				if result.err != nil || result.delivery == nil || time.Since(start) < 500*time.Millisecond {
+				if time.Since(start) < 500*time.Millisecond {
 					t.Fatalf("check duration %s, error %v", time.Since(start), result.err)
 				}
 			})
 			// Inspect the scheduled send without making an SMTP connection.
 			next, send := m.Update(result)
 			m = next.(kindleSendModel)
+			if tc.name == "blocked" {
+				if !errors.Is(result.err, zlib.ErrKindleContent) || result.delivery != nil || send == nil {
+					t.Fatalf("expected content rejection: %v", result.err)
+				}
+				if _, ok := send().(tea.QuitMsg); !ok {
+					t.Fatal("unexpected send")
+				}
+				m.width, m.height = 80, 10
+				view := ansi.Strip(m.View().Content)
+				if !strings.Contains(view, tc.want) || !strings.Contains(view, "Email not sent") || strings.Contains(view, "inbox") || strings.Contains(view, "Sending to Kindle") {
+					t.Fatal(view)
+				}
+				return
+			}
+			if result.err != nil || result.delivery == nil {
+				t.Fatal("valid book rejected")
+			}
 			view := ansi.Strip(m.View().Content)
 			if send == nil || !strings.Contains(view, tc.want) || !strings.Contains(view, "Sending to Kindle...") || strings.Contains(view, "Checking EPUB content...") {
 				t.Fatal(view)
@@ -79,26 +96,5 @@ func TestKindleCheckSkipped(t *testing.T) {
 		if m.checking || m.checkResult() != "" || !strings.Contains(m.viewContent(), "Sending to Kindle...") {
 			t.Fatal(m.viewContent())
 		}
-	}
-}
-
-func TestKindleWarningsLeaveRoomForDeliveryState(t *testing.T) {
-	m := kindleSendModel{width: 80, height: 10, checked: true, warnings: []string{"one", "two", "three", "four"}}
-	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "Sending to Kindle...") || !strings.Contains(view, "4 warnings") {
-		t.Errorf("send hidden: %s", view)
-	}
-	m.err = errors.New("SMTP failed")
-	page := m.failurePage()
-	page.width, page.height = m.width, m.height
-	view = ansi.Strip(page.View().Content)
-	for _, text := range []string{"Kindle send failed", "SMTP failed", "4 warnings"} {
-		if !strings.Contains(view, text) {
-			t.Fatalf("failure hidden: %s", view)
-		}
-	}
-	page.height = 24
-	if !strings.Contains(ansi.Strip(page.View().Content), "Warning: four") {
-		t.Fatal("resize did not restore full warnings")
 	}
 }
