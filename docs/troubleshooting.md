@@ -77,6 +77,16 @@ Agents need access to the same user environment and session. See
 [agent setup](agents.md#prepare-the-agents-environment) if the CLI works in your
 terminal but fails inside an agent.
 
+## Search gateway errors
+
+Catalog searches in the CLI, TUI and MCP retry HTTP 502, 503 and 504 up
+to twice, with a short delay between attempts. An explicit API error or a
+browser challenge stops the search immediately. `ZLIB_DOWNLOAD_RETRIES`
+controls file downloads only.
+
+If all three attempts fail with gateway errors, retry the failed query later.
+Keep successful results and any files already downloaded.
+
 ## Downloads fail
 
 Use the complete `id:hash` reference from current search or history results.

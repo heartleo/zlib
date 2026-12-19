@@ -93,6 +93,10 @@ Parse the complete JSON document. The search response has `books`, `page` and
 `total_pages`; each book's `id` is the full reference accepted by `download`.
 Do not truncate raw JSON or parse the display table.
 
+If a [search fails after three attempts](troubleshooting.md#search-gateway-errors),
+keep the successful results and retry only the failed query later. An error
+leaves the number of matches unknown.
+
 Saved books use the same paginated shape as search. History uses `items` instead
 of `books`; recommendations and popular books return arrays. An empty page is
 still JSON (`"items": []` for history), so report any output that does not parse
@@ -147,6 +151,22 @@ zlib kindle send ./books/book.epub
 
 `profile --json` contains personal account information, though it omits
 authentication keys. Handle that output as private account data.
+
+## Search succeeded but no book was saved
+
+Check the agent's tool history to see how far it got. A search result alone
+does not establish permission to download an edition. For a public-domain
+or otherwise authorized copy, specify the edition and any relevant license
+when asking the agent to download it.
+
+> Find my textbook `<title>` in EPUB. Download the edition I released under
+> CC BY 4.0. If the edition is unclear, show me the matches first.
+
+| What you see | What to check |
+| --- | --- |
+| The assistant declines before calling `zlib download` or `download_book` | No download ran. Check the assistant's explanation. There is no CLI or API download error to diagnose. |
+| The MCP client does not list `download_book` | Check that the server is connected. Both `--read-only` and `--disable-download` [hide the tool](mcp.md#configuration). These flags apply only to MCP. |
+| A download command or tool call returned an error | Read the CLI exit code and stderr or the MCP tool error. Check the [session, quota and destination](troubleshooting.md#downloads-fail). If the file was saved and only delivery failed, keep the file. |
 
 ## Model Context Protocol (MCP) server
 
