@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/heartleo/zlib/internal/config"
 	"github.com/joho/godotenv"
 )
 
@@ -24,12 +25,12 @@ func loadDotEnv() error {
 	if err := loadDotEnvFrom(wd); err != nil {
 		return err
 	}
-	home, err := os.UserHomeDir()
+	dir, err := config.Dir()
 	if err != nil {
 		// No home dir (rare); skip the global .env rather than fail startup.
 		return nil
 	}
-	return loadDotEnvFrom(filepath.Join(home, ".config", "zlib"))
+	return loadDotEnvFrom(dir)
 }
 
 func loadDotEnvFrom(dir string) error {
@@ -54,11 +55,11 @@ var dotEnvDomainRe = regexp.MustCompile(`^\s*(?:export\s+)?ZLIB_DOMAIN\s*=`)
 
 // globalDotEnvPath returns the path of the config-dir .env.
 func globalDotEnvPath() (string, error) {
-	home, err := os.UserHomeDir()
+	dir, err := config.Dir()
 	if err != nil {
 		return "", fmt.Errorf("failed to determine home directory: %w", err)
 	}
-	return filepath.Join(home, ".config", "zlib", ".env"), nil
+	return filepath.Join(dir, ".env"), nil
 }
 
 // persistDotEnvDomain records domain as ZLIB_DOMAIN in the config-dir .env so

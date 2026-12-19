@@ -66,6 +66,8 @@ winget install --id heartleo.zlib --exact
 也可以从 [Releases](https://github.com/heartleo/zlib/releases/latest) 下载程序，
 放入 `PATH` 目录。Go 安装、源码编译和更新方式见[安装指南](docs/installation.md)。
 
+运行 `zlib serve` 或[使用 Docker Compose 部署](docs/web.md)，即可通过同一端口访问网页和 OPDS 目录。
+
 ## 快速开始
 
 使用前需要一个 Z-Library 账号。先检测当前网络可用的域名：
@@ -206,6 +208,7 @@ grok mcp add zlib -- zlib mcp
 | [Kindle](docs/kindle.md)            | SMTP 配置与发送                     |
 | [微信读书](docs/weread.md)          | 扫码登录与导入书架                  |
 | [MCP 服务](docs/mcp.md)             | `zlib mcp` 的客户端配置、参数和工具 |
+| [Web 界面与 Docker](docs/web.md)   | 服务部署、身份验证和存储            |
 | [OPDS 目录](docs/opds.md)           | 在阅读器应用中浏览和下载            |
 | [排障指南](docs/troubleshooting.md) | 登录和网络问题                      |
 

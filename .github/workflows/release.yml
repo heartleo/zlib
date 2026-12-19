@@ -69,6 +69,13 @@ jobs:
       - name: Go version
         run: go version
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Build embedded web UI
+        working-directory: web
+        run: npm ci && npm run build
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -90,3 +97,34 @@ jobs:
             dist/*.zip
             dist/mcpb/*.mcpb
             dist/checksums.txt
+
+  images:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Publish Linux images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          version="${GITHUB_REF_NAME#v}"
+          images=("ghcr.io/${GITHUB_REPOSITORY,,}")
+          if [[ -n "$HUB_USER" && -n "$HUB_TOKEN" ]]; then
+            echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
+            images+=("$HUB_USER/zlib")
+          fi
+          tags=()
+          for image in "${images[@]}"; do
+            tags+=(-t "$image:$version")
+            if [[ "$version" != *-* ]]; then tags+=(-t "$image:latest"); fi
+          done
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --build-arg VERSION="$GITHUB_REF_NAME" "${tags[@]}" .

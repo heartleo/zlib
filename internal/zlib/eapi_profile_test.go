@@ -146,3 +146,19 @@ func TestDownloadHistoryKeepsTheISBN(t *testing.T) {
 		t.Errorf("none = %+v", none)
 	}
 }
+
+func TestDownloadHistoryKeepsCoverAndYear(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"success":1,"books":[{"id":42,"hash":"abc123","title":"History Book","year":2024,"cover":"https://covers.example/42.jpg","date":"2026-08-23"}],"pagination":{"current":1,"total_pages":1}}`)
+	}))
+	defer server.Close()
+
+	result, err := newLoggedInEAPITestClient(server.URL).DownloadHistory(1)
+	if err != nil || len(result.Items) != 1 {
+		t.Fatalf("DownloadHistory() = %+v, %v", result, err)
+	}
+	item := result.Items[0]
+	if item.Cover != "https://covers.example/42.jpg" || item.Year != "2024" {
+		t.Fatalf("DownloadHistory() = %+v, want cover and year preserved", item)
+	}
+}

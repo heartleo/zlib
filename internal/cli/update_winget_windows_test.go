@@ -61,10 +61,11 @@ func TestWingetHandoff(t *testing.T) {
 		t.Run(tc.code, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
+			cache := filepath.Join(dir, "cache-"+tc.code)
 			child := exec.CommandContext(ctx, exe, "update")
 			child.Dir = dir
 			child.Env = []string{
-				"SYSTEMROOT=" + os.Getenv("SystemRoot"), "USERPROFILE=" + dir, "LOCALAPPDATA=" + dir,
+				"SYSTEMROOT=" + os.Getenv("SystemRoot"), "USERPROFILE=" + dir, "LOCALAPPDATA=" + cache,
 				"PATH=" + dir, "TEMP=" + dir, "TMP=" + dir,
 				"ZLIB_TEST_WINGET_TARGET=" + exe, "ZLIB_TEST_EXIT=" + tc.code,
 			}

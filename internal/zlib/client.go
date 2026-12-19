@@ -74,6 +74,11 @@ func NewClient(opts ...ClientOption) *Client {
 
 type ClientOption func(*Client)
 
+// WithDownloadRetries overrides the environment for a single client.
+func WithDownloadRetries(n int) ClientOption {
+	return func(c *Client) { c.downloadRetries = n }
+}
+
 // WithTransportFrom shares source's HTTP connection pool without sharing its
 // cookie jar or account state. Both clients must use the same proxy settings.
 // Configure source before sharing it; do not change its transport concurrently.

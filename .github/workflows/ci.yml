@@ -90,6 +90,17 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build web UI and test the embedded server
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
+
       - name: Build
         run: go build ./...
 

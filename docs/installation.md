@@ -81,6 +81,9 @@ directory under `go env GOPATH`.
 
 ## Build from source
 
+For `zlib serve`, [build the web UI](web.md#build-and-test) before running
+the Go build below. CLI, TUI, MCP and standalone OPDS builds need only Go.
+
 Requires the Go version declared in [go.mod](../go.mod).
 To build a development branch, check out that branch before running the build command.
 

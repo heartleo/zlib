@@ -155,6 +155,8 @@ metadata inside a local file, offline; `--fetch` looks the book up online. See
 zlib opds
 ```
 
+Run `zlib serve` for the [web UI and OPDS on one port](web.md).
+
 `opds` serves search, feeds and downloads to e-reader apps over OPDS. See
 [OPDS catalog](opds.md).
 

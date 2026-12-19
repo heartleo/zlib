@@ -1,0 +1,22 @@
+services:
+  zlib:
+    build: .
+    image: ${ZLIB_IMAGE:-ghcr.io/heartleo/zlib:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ZLIB_PORT:-8080}:8080"
+    volumes:
+      - data:/data
+      - downloads:/downloads
+    environment:
+      ZLIB_DATA_DIR: /data
+      ZLIB_DOWNLOAD_DIR: /downloads
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  data:
+  downloads:

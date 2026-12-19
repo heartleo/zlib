@@ -67,6 +67,9 @@ Or download a binary from [Releases](https://github.com/heartleo/zlib/releases/l
 and put it on your `PATH`. See [Installation](docs/installation.md) for Go
 installation, source builds, and upgrades.
 
+For a browser and an OPDS reader on the same port, run `zlib serve` or
+[start with Docker Compose](docs/web.md).
+
 ## Quick start
 
 You need a Z-Library account. First, find a domain reachable from your network:
@@ -215,6 +218,7 @@ delivery, WeRead import and metadata editing. See [MCP server](docs/mcp.md) for 
 | [Kindle](docs/kindle.md)                   | SMTP setup and delivery                        |
 | [WeRead](docs/weread.md)                   | QR login and imports into WeRead               |
 | [MCP server](docs/mcp.md)                  | Client setup, flags, and tools for `zlib mcp`  |
+| [Web UI and Docker](docs/web.md)          | Server setup, authentication and storage      |
 | [OPDS catalog](docs/opds.md)               | Browse and download from an e-reader app       |
 | [Troubleshooting](docs/troubleshooting.md) | Login and network problems                     |
 

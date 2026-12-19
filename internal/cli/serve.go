@@ -1,0 +1,150 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/heartleo/zlib/internal/server"
+	"github.com/heartleo/zlib/internal/service"
+	"github.com/heartleo/zlib/internal/zlib"
+	"github.com/spf13/cobra"
+)
+
+func init() {
+	cmd := &cobra.Command{Use: "serve", Short: "Serve the web app, API and OPDS catalog", Args: cobra.NoArgs, RunE: runServe}
+	cmd.Flags().String("addr", opdsDefaultAddr, "HTTP listen address")
+	rootCmd.AddCommand(cmd)
+}
+
+func runServe(cmd *cobra.Command, _ []string) error {
+	if !server.HasUI() {
+		return errors.New("web assets missing: run make build or install a release binary")
+	}
+	addr, _ := cmd.Flags().GetString("addr")
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	root := os.Getenv("ZLIB_DOWNLOAD_DIR")
+	if root == "" {
+		root = "downloads"
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(root, 0700); err != nil {
+		return err
+	}
+	h, err := newWeb(root, cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10}
+	fmt.Fprintf(cmd.ErrOrStderr(), "Web UI: http://%s/\n", ln.Addr())
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdown); err != nil {
+		_ = srv.Close()
+		return err
+	}
+	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+type webApp struct {
+	client       func() (*zlib.Client, string, error)
+	mu           sync.RWMutex
+	prefs        webPreferences
+	root         string
+	favorites    service.Favorites
+	coverMu      sync.Mutex
+	covers       map[string]string
+	bookCovers   map[string]string
+	coverSemOnce sync.Once
+	coverSem     chan struct{}
+	libraryMu    sync.Mutex
+	qrMu         sync.Mutex
+	qr           *webQR
+}
+
+func newWeb(root string, out io.Writer) (http.Handler, error) {
+	a := &webApp{root: root}
+	a.client = a.sessionClient
+	if err := a.load(); err != nil {
+		return nil, err
+	}
+	if err := a.favorites.Load(); err != nil {
+		return nil, err
+	}
+	m := http.NewServeMux()
+	m.HandleFunc("GET /settings", a.settings)
+	m.HandleFunc("PUT /settings", a.save)
+	m.HandleFunc("GET /metadata", a.metadataSettings)
+	m.HandleFunc("PUT /metadata", a.metadataSettings)
+	m.HandleFunc("POST /login", a.login)
+	m.HandleFunc("POST /logout", a.logout)
+	m.HandleFunc("GET /doctor", a.doctor)
+	m.HandleFunc("GET /profile", a.profile)
+	m.HandleFunc("GET /books/{feed}", a.books)
+	m.HandleFunc("GET /book/{ref}", a.book)
+	m.HandleFunc("GET /book/{ref}/cover", a.bookCover)
+	m.HandleFunc("GET /cover/{id}", a.cover)
+	m.HandleFunc("GET /favorites/ids", a.favoriteIDs)
+	m.HandleFunc("POST /favorite/{ref}", a.favorite)
+	m.HandleFunc("DELETE /history/{ref}", a.deleteHistory)
+	m.HandleFunc("POST /download/{ref}", a.download)
+	m.HandleFunc("GET /files", a.files)
+	m.HandleFunc("GET /files/download", a.downloadFile)
+	m.HandleFunc("POST /files/deliver", a.deliverFile)
+	m.HandleFunc("DELETE /files", a.deleteFile)
+	m.HandleFunc("POST /weread/{action}", a.weRead)
+	return server.New(out, m, a.catalog)
+}
+
+func (a *webApp) catalog() server.Catalog {
+	p := a.snapshot()
+	if !p.OPDS {
+		return server.Catalog{}
+	}
+	cfg := opdsConfig{
+		prefix:     "/opds",
+		baseURL:    p.Origin,
+		savedBooks: a.favorites.Merge,
+		searchDefaults: func() (*zlib.SearchOptions, error) {
+			return searchOptions(searchFilterValues{
+				Languages: []string{p.Language}, Extensions: strings.Split(p.Format, ","),
+				Exact: p.Exact, Order: p.Order,
+			})
+		},
+		clientFactory: func() (*zlib.Client, error) {
+			c, _, err := a.client()
+			return c, err
+		},
+	}
+	return server.Catalog{User: p.User, Password: p.Reader, Handler: newOPDSHandler(cfg, slog.New(slog.DiscardHandler), nil)}
+}

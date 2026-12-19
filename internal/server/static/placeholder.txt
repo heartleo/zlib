@@ -1,0 +1,1 @@
+Build the UI with npm run build in web before compiling Go.
