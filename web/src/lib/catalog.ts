@@ -248,18 +248,43 @@ function decodeEntities(text: string): string {
     });
 }
 
+function synopsisTagEnd(raw: string, start: number): number {
+  if (raw.startsWith("<!--", start)) {
+    const end = raw.indexOf("-->", start + 4);
+    return end < 0 ? -1 : end + 2;
+  }
+  for (let i = start + 1; i < raw.length; i++) {
+    const char = raw[i];
+    if (char === ">") return i;
+    if (char === '"' || char === "'") {
+      i = raw.indexOf(char, i + 1);
+      if (i < 0) return -1;
+    }
+  }
+  return -1;
+}
+
+// Extract React text only. Decode each fragment before joining so inline
+// markup cannot join two halves of an entity.
 export function formatSynopsis(raw?: string): string[] {
   if (!raw) return [];
-  const normalized = decodeEntities(
-    raw
-      .replace(/\r\n?/g, "\n")
-      .replace(/<\s*br\s*\/?\s*>/gi, "\n")
-      .replace(/<\/\s*(?:p|div|li|blockquote|h[1-6])\s*>/gi, "\n\n")
-      .replace(/<\s*(?:p|div|li|blockquote|h[1-6])(?:\s[^>]*)?>/gi, "\n")
-      .replace(/<[^>]+>/g, ""),
-  );
-  return normalized
-    .split(/\n+/)
+  const tag = /<\/?([a-z][\w:.-]*|!)/gi;
+  const block = /^(?:br|p|div|li|blockquote|h[1-6])$/i;
+  const parts: string[] = [];
+  let start = 0;
+  let match;
+  while ((match = tag.exec(raw))) {
+    const end = synopsisTagEnd(raw, match.index);
+    if (end < 0) break;
+    parts.push(decodeEntities(raw.slice(start, match.index)));
+    if (block.test(match[1])) parts.push("\n");
+    start = end + 1;
+    tag.lastIndex = start;
+  }
+  parts.push(decodeEntities(raw.slice(start)));
+  return parts
+    .join("")
+    .split(/[\r\n]+/)
     .map((line) => line.replace(/[ \t\u00a0]+/g, " ").trim())
     .filter(Boolean);
 }

@@ -2,6 +2,7 @@
 package server
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"embed"
 	"encoding/json"
@@ -52,12 +53,16 @@ type Catalog struct {
 
 type catalogCache struct {
 	sync.Mutex
-	key   [32]byte
-	until time.Time
+	tag      []byte
+	verifier Password
+	until    time.Time
 }
 
 func (a *auth) catalog(get func() Catalog) http.HandlerFunc {
 	var cache catalogCache
+	// Cache only a keyed tag of a previously verified Basic header. The key
+	// lives for this handler's lifetime and never leaves memory.
+	key := []byte(random())
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := get()
 		if c.Handler == nil || c.User == "" || c.Password.Hash == "" {
@@ -66,11 +71,13 @@ func (a *auth) catalog(get func() Catalog) http.HandlerFunc {
 		}
 		user, pass, ok := r.BasicAuth()
 		if ok {
-			key := sha256.Sum256([]byte(c.Password.Hash + "\x00" + c.User + "\x00" + r.Header.Get("Authorization")))
+			mac := hmac.New(sha256.New, key)
+			mac.Write([]byte(r.Header.Get("Authorization")))
+			tag := mac.Sum(nil)
 			cache.Lock()
-			hit := cache.key == key && time.Now().Before(cache.until)
+			hit := hmac.Equal(cache.tag, tag) && cache.verifier == c.Password && time.Now().Before(cache.until)
 			cache.Unlock()
-			if hit {
+			if hit && equal(user, c.User) {
 				c.Handler.ServeHTTP(w, r)
 				return
 			}
@@ -88,7 +95,8 @@ func (a *auth) catalog(get func() Catalog) http.HandlerFunc {
 			<-a.work
 			if good {
 				cache.Lock()
-				cache.key = key
+				cache.tag = tag
+				cache.verifier = c.Password
 				cache.until = time.Now().Add(10 * time.Minute)
 				cache.Unlock()
 				c.Handler.ServeHTTP(w, r)

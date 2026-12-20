@@ -14,7 +14,7 @@ const book = {
   size: "4 MB",
 };
 const path = "Books/Coastal Atlas (2).epub";
-const cliName = "沿岸图集 + Atlas; volume 2.epub";
+const cliName = "沿岸图集 + Atlas; volume 2+3.epub";
 const bytes = Buffer.from("fixture\0\nbinary\x01");
 const payload = {
   body: bytes,
@@ -83,7 +83,10 @@ test("download to this device preserves the attachment and spends no second quot
           ...payload,
           headers: {
             ...payload.headers,
-            "X-Zlib-Filename": encodeURIComponent(cliName).replace("%2B", "+"),
+            "X-Zlib-Filename": encodeURIComponent(cliName).replaceAll(
+              "%2B",
+              "+",
+            ),
           },
         })
       : r.fulfill({ json: { path, filename: cliName } });

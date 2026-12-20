@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -147,15 +148,26 @@ type ServerFile struct {
 // ValidateServerPath ensures a caller-supplied relative path stays inside the
 // download root and never addresses dotfiles or temporary delivery directories.
 func ValidateServerPath(rel string) (string, error) {
-	if !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:\x00") || !filepath.IsLocal(filepath.FromSlash(rel)) {
+	if !validServerPathFor(rel, runtime.GOOS) || !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return "", os.ErrInvalid
+	}
+	return rel, nil
+}
+
+func validServerPathFor(rel, goos string) bool {
+	if !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\\x00") {
+		return false
+	}
+	// Unix titles can contain colons. On Windows they select drives or alternate data streams.
+	if goos == "windows" && strings.Contains(rel, ":") {
+		return false
 	}
 	for seg := range strings.SplitSeq(rel, "/") {
 		if strings.HasPrefix(seg, ".") {
-			return "", os.ErrInvalid
+			return false
 		}
 	}
-	return rel, nil
+	return true
 }
 
 func ListFiles(root string) ([]ServerFile, error) {

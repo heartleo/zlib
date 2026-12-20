@@ -477,7 +477,7 @@ function Library({ s }: { s: Settings }) {
             }}
           >
             <Command size={17} aria-hidden="true" />
-            <span>{t("Commands", "命令面板")}</span>
+            <span>{t("Commands", "命令面板")}</span>{" "}
             <kbd className="toolbar-kbd">{commandKeys}</kbd>
           </button>
           {p?.quota_known && (

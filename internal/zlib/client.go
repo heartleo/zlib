@@ -87,10 +87,12 @@ func WithTransportFrom(source *Client) ClientOption {
 	}
 }
 
-// CloseIdleConnections releases idle connections owned by the client's transport.
-// Active requests are not interrupted.
+// CloseIdleConnections releases idle connections on an explicit transport.
+// A nil transport borrows the process-wide pool shared by other requests.
 func (c *Client) CloseIdleConnections() {
-	c.httpClient.CloseIdleConnections()
+	if c.httpClient.Transport != nil {
+		c.httpClient.CloseIdleConnections()
+	}
 }
 
 func WithDomain(domain string) ClientOption {

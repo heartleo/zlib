@@ -125,6 +125,14 @@ func (a *auth) status(w http.ResponseWriter, r *http.Request) {
 	JSON(w, resp)
 }
 
+func setSessionCookie(w http.ResponseWriter, r *http.Request, id string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieName, Value: id, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: r.TLS != nil || strings.HasPrefix(r.Header.Get("Origin"), "https://"),
+	})
+}
+
 func (a *auth) issue(w http.ResponseWriter, r *http.Request) {
 	for id, s := range a.sessions {
 		if s.until.Before(time.Now()) {
@@ -136,7 +144,7 @@ func (a *auth) issue(w http.ResponseWriter, r *http.Request) {
 	}
 	id := random()
 	a.sessions[id] = session{random(), time.Now().Add(lifetime)}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(r.Header.Get("Origin"), "https://"), SameSite: http.SameSiteStrictMode, MaxAge: int(lifetime.Seconds())})
+	setSessionCookie(w, r, id, int(lifetime.Seconds()))
 	JSON(w, true)
 }
 
@@ -213,7 +221,7 @@ func (a *auth) manage(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "logout":
 		delete(a.sessions, id)
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+		setSessionCookie(w, r, "", -1)
 	case "revoke":
 		s := a.sessions[id]
 		clear(a.sessions)

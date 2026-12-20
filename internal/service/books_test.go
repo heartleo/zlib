@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -66,6 +67,42 @@ func TestSaveRequiresVisiblePath(t *testing.T) {
 		if !errors.Is(err, os.ErrInvalid) {
 			t.Errorf("Save(%q, %q) = %v, want invalid path", tt.folder, tt.name, err)
 		}
+	}
+}
+
+func TestServerPathColons(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		for _, rel := range []string{"Books/Atlas: Coast.epub", "book.epub:stream", "C:book.epub"} {
+			if validServerPathFor(rel, goos) != (goos != "windows") {
+				t.Errorf("unexpected colon handling for %q on %s", rel, goos)
+			}
+		}
+	}
+}
+
+func TestSavedFileWithColon(t *testing.T) {
+	const name = "Atlas: Coast.epub"
+	root := t.TempDir()
+	saved, err := Save(root, "Books", &zlib.DownloadStream{Filename: name, Body: io.NopCloser(strings.NewReader("book"))})
+	if runtime.GOOS == "windows" {
+		if !errors.Is(err, os.ErrInvalid) {
+			t.Fatalf("Save(%q) = %v, want invalid path on Windows", name, err)
+		}
+		return
+	}
+	if err != nil || saved != "Books/"+name {
+		t.Fatalf("Save(%q) = %q, %v", name, saved, err)
+	}
+	files, err := ListFiles(root)
+	if err != nil || len(files) != 1 || files[0].Path != saved {
+		t.Fatalf("ListFiles = %+v, %v, want %q", files, err, saved)
+	}
+	resolved, err := ResolveSavedFile(root, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(resolved); err != nil || string(data) != "book" {
+		t.Fatalf("reading resolved file = %q, %v", data, err)
 	}
 }
 

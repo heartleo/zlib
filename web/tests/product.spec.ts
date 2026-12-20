@@ -93,6 +93,8 @@ test("help, commands, and disconnect are keyboard accessible", async ({
   await page.keyboard.press("?");
   await expect(search).toHaveValue("?");
   const commands = page.getByRole("button", { name: /Commands/ });
+  await expect(commands).toHaveText(/^Commands (Ctrl|⌘) K$/);
+  await expect(commands).toHaveAccessibleName((await commands.textContent())!);
   await commands.click();
   await page.keyboard.press("Escape");
   await expect(commands).toBeFocused();
