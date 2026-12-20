@@ -88,7 +88,7 @@ jobs:
           subject-name: ${{ steps.release.outputs.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
 
-      - name: Publish the version and check eligibility for latest
+      - name: Publish the version and check eligibility for stable tags
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -119,7 +119,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Promote the current stable release on GHCR
+      - name: Update latest and release on GHCR
         id: ghcr
         env:
           GH_TOKEN: ${{ github.token }}

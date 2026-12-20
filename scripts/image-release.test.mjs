@@ -87,10 +87,46 @@ function registry() {
     assert.ok(current, 'missing registry entry ' + ref);
     if (args[2] === 'inspect') return JSON.stringify(current);
     assert.equal(args[2], 'create');
-    refs.set(args.at(-2), state.corruptWrite ? { ...current, digest: other } : current);
+    for (let i = 3; i < args.length - 1; i += 2) {
+      assert.equal(args[i], '--tag');
+      const tag = args[i + 1];
+      refs.set(tag, state.corruptWrite || tag === state.corruptTag ? { ...current, digest: other } : current);
+    }
   };
   return state;
 }
+
+test('test builds publish only short and full commit tags for the same GHCR index', () => {
+  const state = registry();
+  const sha = '0123456789abcdef'.repeat(2) + '01234567';
+  const build = { ...ghcr, sha, version: 'test-0123456789ab' };
+  publish('test', build, state.run);
+  assert.deepEqual([...state.refs.keys()].sort(), [
+    ghcr.image + '@' + digest, ghcr.image + ':' + build.version, ghcr.image + ':test-' + sha,
+  ].sort());
+  for (const entry of state.refs.values()) assert.equal(entry.digest, digest);
+  for (const invalid of [{ sha: sha.slice(0, 12) }, { sha: 'z'.repeat(40) },
+    { version: 'latest' }, { version: 'release' }, { version: 'test-000000000000' }, { image: hub.image }]) {
+    const clean = registry();
+    assert.throws(() => publish('test', { ...build, ...invalid }, clean.run), /test image/);
+    assert.equal(clean.refs.size, 1);
+  }
+});
+
+test('a partial alias update cannot report success and retry repairs it', () => {
+  for (const tag of ['release', 'latest', 'test-' + ghcr.sha, 'test-' + ghcr.sha.slice(0, 12)]) {
+    const state = registry();
+    const testBuild = tag.startsWith('test-');
+    const action = testBuild ? 'test' : 'promote';
+    const build = testBuild ? { ...ghcr, version: 'test-' + ghcr.sha.slice(0, 12) } : ghcr;
+    if (!testBuild) publish('version', ghcr, state.run);
+    state.corruptTag = ghcr.image + ':' + tag;
+    assert.throws(() => publish(action, build, state.run), /digest mismatch/);
+    delete state.corruptTag;
+    publish(action, build, state.run);
+    assert.equal(state.refs.get(ghcr.image + ':' + tag).digest, digest);
+  }
+});
 
 test('a failed mirror can retry by digest independently of the GHCR release', () => {
   const state = registry();
@@ -104,6 +140,7 @@ test('a failed mirror can retry by digest independently of the GHCR release', ()
   publish('mirror', hub, state.run);
   publish('promote', hub, state.run);
   assert.equal(state.refs.get(hub.image + ':latest').digest, digest);
+  assert.equal(state.refs.has(hub.image + ':release'), false);
 });
 
 test('retrying an old mirror after a same-tag rebuild cannot replace the new Hub version', () => {
@@ -125,14 +162,17 @@ test('retrying an old mirror after a same-tag rebuild cannot replace the new Hub
   assert.equal(state.refs.get(hub.image + ':latest').digest, other);
 });
 
-test('Hub cannot promote a copied version once GHCR latest has changed digest', () => {
-  const state = registry();
-  publish('version', ghcr, state.run);
-  publish('promote', ghcr, state.run);
-  publish('mirror', hub, state.run);
-  state.refs.set(ghcr.image + ':latest', { ...index, digest: other });
-  assert.throws(() => publish('promote', hub, state.run), /digest mismatch/);
-  assert.equal(state.refs.has(hub.image + ':latest'), false);
+test('Hub requires both stable GHCR tags to match the copied version', () => {
+  for (const tag of ['release', 'latest']) {
+    const state = registry();
+    publish('version', ghcr, state.run);
+    publish('promote', ghcr, state.run);
+    publish('mirror', hub, state.run);
+    state.refs.set(ghcr.image + ':' + tag, { ...index, digest: other });
+    assert.throws(() => publish('promote', hub, state.run), /digest mismatch/);
+    assert.equal(state.refs.has(hub.image + ':latest'), false);
+    assert.equal(state.refs.has(hub.image + ':release'), false);
+  }
 });
 
 test('every registry write rechecks the release and commit even on a retry', () => {
@@ -173,7 +213,9 @@ test('publication and promotion both check the current stable release', () => {
         assert.equal(state.refs.get(ghcr.image + ':1.2.3').digest, digest);
         state.latest = after;
         if (eligible) publish('promote', ghcr, state.run);
-        assert.equal(state.refs.has(ghcr.image + ':latest'), stable && before === release && after === release);
+        for (const name of ['latest', 'release']) {
+          assert.equal(state.refs.has(ghcr.image + ':' + name), stable && before === release && after === release);
+        }
       }
     }
   }
@@ -186,6 +228,7 @@ test('a prerelease tag stays versioned even if marked as a full release', () => 
   const candidate = { ...ghcr, version: '1.2.3-rc.1' };
   assert.equal(publish('version', candidate, state.run), false);
   assert.equal(publish('promote', candidate, state.run), false);
+  assert.equal(state.refs.has(ghcr.image + ':release'), false);
   assert.equal(state.refs.has(ghcr.image + ':latest'), false);
 });
 

@@ -2,6 +2,18 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
+const stableTags = ['latest', 'release'];
+
+// Keep the optional Docker Hub mirror on its existing version and latest tags.
+function promotionTags(image) {
+  return image.startsWith('docker.io/') ? ['latest'] : stableTags;
+}
+
+function testTags(sha) {
+  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Expected the full commit SHA for the test image.');
+  return ['test-' + sha.slice(0, 12), 'test-' + sha];
+}
+
 const gitTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?$/;
 
 export function versionFor(ref, release) {
@@ -60,8 +72,8 @@ function publishedRelease(repo, ref, sha, execute) {
   return { version, prerelease: release.prerelease };
 }
 
-// Check the version again under the promotion lock. Both writes use the
-// original index digest, even if a tag changes between inspection and tagging.
+// Stable aliases share the promotion lock. Always copy the verified index
+// by digest, even if a tag changes between inspection and tagging.
 export function publish(action, { image, digest, repo, version, stable, sha }, execute = run) {
   requireDigest(digest);
   const index = (ref) => JSON.parse(execute('docker', 'buildx', 'imagetools', 'inspect', '--format', '{{json .Manifest}}', ref));
@@ -69,6 +81,12 @@ export function publish(action, { image, digest, repo, version, stable, sha }, e
   const primary = 'ghcr.io/' + repo.toLowerCase();
   const source = image + '@' + digest;
   const tagged = image + ':' + version;
+  const tagIndex = (tags) => {
+    const refs = tags.map((tag) => image + ':' + tag);
+    execute('docker', 'buildx', 'imagetools', 'create', ...refs.flatMap((ref) => ['--tag', ref]), source);
+    // Registry updates are not atomic. Fail the run if even one alias is stale.
+    for (const ref of refs) inspect(ref);
+  };
   const current = () => publishedRelease(repo, 'refs/tags/v' + version, sha, execute);
   const latest = () => {
     if (!stable || version.includes('-')) return false;
@@ -79,11 +97,19 @@ export function publish(action, { image, digest, repo, version, stable, sha }, e
   switch (action) {
     case 'check':
       return inspect(source);
+    case 'test': {
+      const tags = testTags(sha);
+      if (image !== primary || version !== tags[0]) {
+        throw new Error('Expected the GHCR test image and short tag for this commit.');
+      }
+      inspect(source);
+      tagIndex(tags);
+      return;
+    }
     case 'version': {
       inspect(source);
       const release = current();
-      execute('docker', 'buildx', 'imagetools', 'create', '--tag', tagged, source);
-      inspect(tagged);
+      tagIndex([version]);
       return !release.prerelease && latest();
     }
     case 'mirror':
@@ -98,12 +124,13 @@ export function publish(action, { image, digest, repo, version, stable, sha }, e
     case 'promote':
       inspect(tagged);
       if (current().prerelease || !latest()) return false;
-      if (image !== primary) inspect(primary + ':latest');
-      execute('docker', 'buildx', 'imagetools', 'create', '--tag', image + ':latest', source);
-      inspect(image + ':latest');
+      if (image !== primary) {
+        for (const tag of stableTags) inspect(primary + ':' + tag);
+      }
+      tagIndex(promotionTags(image));
       return true;
     default:
-      throw new Error('Choose check, version, mirror or promote.');
+      throw new Error('Choose check, test, version, mirror or promote.');
   }
 }
 
@@ -125,10 +152,11 @@ function main() {
   if (action === 'version') appendFileSync(output, 'latest=' + result + '\n');
   if (action === 'promote') appendFileSync(output, 'promoted=' + result + '\n');
   const name = action === 'mirror' || image.startsWith('docker.io/') ? 'Docker Hub' : image;
-  const tag = action === 'promote' ? 'latest' : version;
+  const tags = action === 'promote' ? promotionTags(image) : action === 'test' ? testTags(sha) : [version];
+  const refs = tags.map((tag) => '`' + name + ':' + tag + '`').join(' and ');
   const message = action === 'promote' && !result
-    ? 'Skipped latest because the current stable release changed.'
-    : 'Verified `' + name + ':' + tag + '` for linux/amd64 and linux/arm64 at `' + digest + '`.';
+    ? 'Skipped stable tags because the current stable release changed.'
+    : 'Verified ' + refs + ' for linux/amd64 and linux/arm64 at `' + digest + '`.';
   appendFileSync(summary, message + '\n\n');
   if (action === 'version' && !result) {
     appendFileSync(summary, 'Kept the version tag only. This is not the current stable release.\n\n');

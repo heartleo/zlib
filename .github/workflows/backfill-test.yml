@@ -1,0 +1,42 @@
+name: Verify existing GHCR test aliases
+on:
+  push:
+    branches: [ci/ghcr-test]
+    paths: [.github/workflows/backfill-test.yml]
+
+permissions: {}
+
+jobs:
+  tag:
+    if: github.repository == 'heartleo/zlib' && github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the previous test run and reuse its exact index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/heartleo/zlib
+          SOURCE_SHA: d17438473804124bae2920f15464bbc8fb65f666
+          DIGEST: sha256:a307de572fe836fbc11a431ffd2e2b4cf35a4f6bd10d4340b7d2c3b76cb481cd
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/50615058768" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/heads/main" --jq .sha)" = "$SOURCE_SHA"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          export VERSION="test-${SOURCE_SHA:0:12}"
+          test "$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$VERSION" | jq -r .digest)" = "$DIGEST"
+          docker pull "$IMAGE@$DIGEST"
+          test "$(docker image inspect "$IMAGE@$DIGEST" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SOURCE_SHA"
+          docker run --rm "$IMAGE@$DIGEST" version | grep -Fx "zlib version $VERSION"
+          node --input-type=module <<'JS'
+          import { publish } from './scripts/image-release.mjs';
+          const { IMAGE: image, SOURCE_SHA: sha, VERSION: version, DIGEST: digest, GITHUB_REPOSITORY: repo } = process.env;
+          publish('test', { image, sha, version, digest, repo });
+          JS

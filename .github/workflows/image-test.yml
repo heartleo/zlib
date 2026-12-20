@@ -53,15 +53,12 @@ jobs:
           VERSION: ${{ steps.source.outputs.tag }}
         run: bash scripts/build-image.sh
 
-      - name: Tag the tested index
+      - name: Publish and verify both test tags by digest
         env:
           IMAGE: ${{ steps.source.outputs.image }}
-          TAG: ${{ steps.source.outputs.tag }}
+          VERSION: ${{ steps.source.outputs.tag }}
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          set -euo pipefail
-          docker buildx imagetools create --tag "$IMAGE:$TAG" "$IMAGE@$DIGEST"
-          printf 'Published `%s:%s` at `%s`.\n' "$IMAGE" "$TAG" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/image-release.mjs test "$IMAGE" "$DIGEST"
 
   pull:
     needs: publish
