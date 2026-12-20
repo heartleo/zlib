@@ -59,9 +59,11 @@ docker compose version
 
 Save [compose.yaml](../compose.yaml) in a dedicated directory and run
 Compose there. The default tag `ghcr.io/heartleo/zlib:latest` becomes
-available after the first stable image release. For a test build, set
+available after the first stable image release. The `release` alias follows
+the same stable build. For a test build, set
 `ZLIB_IMAGE` in the project's `.env` to the full `ghcr.io/heartleo/zlib:test-<sha>`
 reference from the [test workflow](container-release.md#test-the-current-main-build-on-ghcr).
+Use either the first 12 characters or all 40 characters of the commit SHA.
 Keep test deployments in their own Compose project to isolate their volumes.
 
 To set up a [Z-Library proxy](#mirror-checks-in-docker) or
@@ -80,7 +82,7 @@ image and Compose file, plus any reverse proxy upstream.
 ZLIB_IMAGE=ghcr.io/heartleo/zlib:<version>
 ```
 
-For a specific build, [verify its digest](container-release.md#verify-a-published-image)
+To keep an exact build across retries, [verify its digest](container-release.md#verify-a-published-image)
 and set `ZLIB_IMAGE` to `ghcr.io/heartleo/zlib@sha256:<digest>`, replacing
 `<digest>` with the hexadecimal part of the verified digest.
 
