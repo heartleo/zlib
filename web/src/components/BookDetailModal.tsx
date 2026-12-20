@@ -1,30 +1,22 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useIsMutating } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { Link } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   BookOpen,
   ChevronDown,
   ChevronUp,
   Copy,
-  Download,
-  HardDrive,
-  Heart,
   LoaderCircle,
-  Search,
-  Send,
   ShieldCheck,
-  Smartphone,
   Star,
   Trash2,
   X,
 } from "lucide-react";
 import {
-  api,
-  client,
   handle,
   isBookFavorited,
   msg,
-  request,
   toast,
   useAPI,
   useFavoriteIDs,
@@ -33,7 +25,11 @@ import {
   type Settings,
 } from "../api";
 import { formatBadgeClass, formatSynopsis } from "../lib/catalog";
+import { BookActions } from "./BookActions";
+import { FavoriteButton } from "./FavoriteButton";
+import { displayBook } from "./BookCard";
 import { BookCover } from "./BookCover";
+import { useDialogFocus } from "./ConfirmDialog";
 import { Button } from "./ui/button";
 
 function cleanScore(raw?: string): string {
@@ -56,76 +52,29 @@ export function BookDetailModal({
   onDeleteHistory?: (b: Book) => void;
 }) {
   const t = useT();
-  const nav = useNavigate();
+  const { initialFocus, ...focusHandlers } = useDialogFocus(close);
+  const synopsisId = useId();
+
+  const busy = useIsMutating({ mutationKey: ["book-transfer", book.id] });
   const id = encodeURIComponent(book.id);
   const detail = useAPI<Book>("book/" + id);
   const favIDs = useFavoriteIDs(s.signedIn);
-  const b: Book = { ...book, ...(detail.data || {}) };
-  if (!b.cover && book.cover) b.cover = book.cover;
-  if (!b.date && book.date) b.date = book.date;
+  const b = displayBook(
+    {
+      ...book,
+      ...detail.data,
+      id: book.id,
+      authors: detail.data?.authors?.some((author) => author?.trim())
+        ? detail.data.authors
+        : book.authors,
+      cover: detail.data?.cover || book.cover,
+      date: detail.data?.date || book.date,
+    },
+    book.name?.trim() || t("Untitled", "无标题"),
+  );
 
   const liked = isBookFavorited(b.id, favIDs.data, saved);
-  const [busy, setBusy] = useState("");
   const [expanded, setExpanded] = useState(false);
-
-  async function action(target: string) {
-    setBusy(target);
-    try {
-      if (target === "favorite") {
-        await api("favorite/" + id, { add: !liked });
-        toast(
-          liked
-            ? t("Removed from favorites", "已取消收藏")
-            : t("Saved to favorites on this server", "已收藏到此服务器"),
-        );
-        await Promise.all([
-          client.invalidateQueries({ queryKey: ["favorites/ids"] }),
-          client.invalidateQueries({
-            predicate: (q) =>
-              String(q.queryKey[0]).startsWith("books/favorites"),
-          }),
-        ]);
-        return;
-      }
-      const r = await request("download/" + id, { target });
-      if (target === "browser") {
-        const cd = r.headers.get("content-disposition") || "";
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(await r.blob());
-        link.download =
-          decodeURIComponent(
-            cd.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || "",
-          ) ||
-          cd.match(/filename="?([^";]+)/)?.[1] ||
-          b.name;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-      } else {
-        const result = await r.json();
-        toast(
-          result.path
-            ? t(`Saved to ${result.path}`, `已保存至 ${result.path}`)
-            : t("Sent successfully", "发送成功"),
-        );
-        if (target === "server") {
-          client.invalidateQueries({ queryKey: ["files"] });
-        }
-      }
-      client.invalidateQueries({ queryKey: ["profile"] });
-      client.invalidateQueries({
-        predicate: (q) => String(q.queryKey[0]).startsWith("books/history"),
-      });
-    } catch (e) {
-      handle(e);
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function searchAuthor(author: string) {
-    close();
-    nav("/search?q=" + encodeURIComponent(author));
-  }
 
   function copyID() {
     Promise.resolve()
@@ -142,11 +91,14 @@ export function BookDetailModal({
       ? t(`Quality ${quality}`, `质量 ${quality}`)
       : quality
     : "";
-  const categories = (b.categories || "")
-    .split(/[;,]/)
-    .map((x) => x.trim())
-    .filter(Boolean);
-  const kindleReady = Boolean(s.options.Kindle.to && s.configured.SMTP);
+  const categories = [
+    ...new Set(
+      (b.categories || "")
+        .split(/[;,]/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
 
   const paragraphs = formatSynopsis(b.description);
   const totalChars = paragraphs.reduce((sum, p) => sum + p.length, 0);
@@ -159,8 +111,7 @@ export function BookDetailModal({
           for (const p of paragraphs) {
             if (out.length >= 3 || used >= 360) break;
             if (used + p.length > 380 && out.length > 0) break;
-            const slice =
-              p.length > 380 ? p.slice(0, 380).trimEnd() + "…" : p;
+            const slice = p.length > 380 ? p.slice(0, 380).trimEnd() + "…" : p;
             out.push(slice);
             used += slice.length;
           }
@@ -168,411 +119,192 @@ export function BookDetailModal({
         })()
       : paragraphs;
 
+  const facts = [
+    [t("Publisher", "出版社"), b.publisher],
+    [t("Edition", "版本"), b.edition],
+    ["ISBN", b.isbn_13 || b.isbn || b.isbn_10],
+    [t("Downloaded", "下载日期"), b.date],
+    [t("Categories", "分类"), categories.join(" · ")],
+  ].filter(([, value]) => value);
+  const summary = [
+    b.year,
+    b.language,
+    b.pages && t(`${b.pages} pages`, `${b.pages} 页`),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <Dialog.Root open onOpenChange={(v) => !v && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="scrim" />
-        <Dialog.Content className="modal-center detail-modal">
+        <Dialog.Content
+          className="modal-center detail-modal"
+          {...focusHandlers}
+        >
           <div className="detail-topbar">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--muted-soft)]">
-                <BookOpen size={14} aria-hidden="true" />
-                {t("Book Details", "图书详情")}
-              </span>
-              <button
-                type="button"
-                className="pill-btn tabular"
-                translate="no"
-                onClick={copyID}
-                aria-label={t(`Copy book ID ${b.id}`, `复制图书 ID ${b.id}`)}
-              >
-                <Copy size={11} aria-hidden="true" />
-                <span>{b.id}</span>
-              </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <BookOpen size={16} aria-hidden="true" />
+              {t("Book details", "图书详情")}
             </div>
+            <button
+              type="button"
+              className="detail-copy"
+              onClick={copyID}
+              aria-label={t(`Copy book ID ${b.id}`, `复制图书 ID ${b.id}`)}
+            >
+              <Copy size={14} aria-hidden="true" />
+              <span translate="no" className="truncate">
+                {b.id}
+              </span>
+            </button>
+            <FavoriteButton id={b.id} placement="detail" saved={liked} />
             <Dialog.Close
+              ref={initialFocus}
               className="detail-close-btn"
               aria-label={t("Close", "关闭")}
             >
               <X size={18} aria-hidden="true" />
             </Dialog.Close>
           </div>
-
           <div className="detail-body">
             <div className="detail-grid">
-              {/* Left column: Cover & Primary actions */}
-              <div className="detail-cover-col">
-                <BookCover book={b} />
+              <BookCover book={b} showBadge={false} />
+              <div className="detail-heading">
+                <Dialog.Title className="detail-title">{b.name}</Dialog.Title>
+                <Dialog.Description className="detail-authors">
+                  {b.authors.length
+                    ? b.authors.map((author) => (
+                        <Link
+                          key={author}
+                          to={"/search?q=" + encodeURIComponent(author)}
+                          onClick={close}
+                          title={t(
+                            "Find books by this author",
+                            "搜索这位作者的图书",
+                          )}
+                        >
+                          {author}
+                        </Link>
+                      ))
+                    : t("Unknown author", "未知作者")}
+                </Dialog.Description>
+                {summary && <p className="detail-summary">{summary}</p>}
+                {(ext || b.size || rating || qualityLabel) && (
+                  <div className="detail-scores tabular">
+                    {ext && (
+                      <span
+                        translate="no"
+                        className={`fmt-pill ${formatBadgeClass(ext)}`}
+                      >
+                        {ext}
+                      </span>
+                    )}
+                    {b.size && <span>{b.size}</span>}
+                    {rating && (
+                      <span title={t("Reader rating", "读者评分")}>
+                        <Star
+                          size={14}
+                          fill="currentColor"
+                          aria-hidden="true"
+                        />
+                        <span className="sr-only">{t("Rating", "评分")} </span>
+                        {rating}
+                      </span>
+                    )}
+                    {qualityLabel && (
+                      <span>
+                        <ShieldCheck size={15} aria-hidden="true" />
+                        {qualityLabel}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+              <BookActions book={b} s={s} />
+            </div>
+            {detail.isLoading && !b.description && (
+              <div
+                className="detail-section flex items-center gap-2"
+                role="status"
+              >
+                <LoaderCircle
+                  size={16}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+                {t("Loading book details…", "正在加载图书详情…")}
+              </div>
+            )}
+            {detail.error && (
+              <div className="detail-section flex flex-wrap items-center gap-2">
+                <p role="alert">{msg(detail.error.message)}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => detail.refetch()}
+                >
+                  {t("Retry", "重试")}
+                </Button>
+              </div>
+            )}
+            {visibleParagraphs.length > 0 && (
+              <section className="detail-section">
+                <div className="detail-section-head">
+                  <h3>{t("Synopsis", "图书简介")}</h3>
+                  {canCollapse && (
+                    <button
+                      type="button"
+                      aria-controls={synopsisId}
+                      aria-expanded={expanded}
+                      className="more"
+                      onClick={() => setExpanded((v) => !v)}
+                    >
+                      {expanded
+                        ? t("Show less", "收起")
+                        : t("Show more", "展开全部")}
+                      {expanded ? (
+                        <ChevronUp size={15} aria-hidden="true" />
+                      ) : (
+                        <ChevronDown size={15} aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
+                </div>
+                <div id={synopsisId} className="detail-synopsis">
+                  {visibleParagraphs.map((para, i) => (
+                    <p key={i}>{para}</p>
+                  ))}
+                </div>
+              </section>
+            )}
+            {facts.length > 0 && (
+              <dl className="detail-section detail-facts">
+                {facts.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd translate={label === "ISBN" ? "no" : undefined}>
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {onDeleteHistory && (
+              <div className="detail-section">
                 <Button
                   type="button"
-                  variant="default"
+                  variant="danger"
+                  size="sm"
                   disabled={!!busy}
-                  onClick={() => action("browser")}
+                  aria-haspopup="dialog"
+                  onClick={() => onDeleteHistory(b)}
                 >
-                  {busy === "browser" ? (
-                    <LoaderCircle
-                      size={16}
-                      className="animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Download size={16} aria-hidden="true" />
-                  )}
-                  {t("Download", "浏览器下载")}
+                  <Trash2 size={15} aria-hidden="true" />
+                  {t("Delete history entry", "删除此记录")}
                 </Button>
-
-                <div className="detail-action-grid">
-                  <Button
-                    type="button"
-                    variant={liked ? "subtle" : "outline"}
-                    size="sm"
-                    className="whitespace-nowrap px-2.5"
-                    disabled={!!busy}
-                    onClick={() => action("favorite")}
-                  >
-                    {busy === "favorite" ? (
-                      <LoaderCircle
-                        size={14}
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Heart
-                        size={14}
-                        aria-hidden="true"
-                        fill={liked ? "currentColor" : "none"}
-                      />
-                    )}
-                    {liked ? t("Favorited", "已收藏") : t("Favorite", "收藏")}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="whitespace-nowrap px-2.5"
-                    disabled={!!busy}
-                    onClick={() => action("server")}
-                  >
-                    {busy === "server" ? (
-                      <LoaderCircle
-                        size={14}
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <HardDrive size={14} aria-hidden="true" />
-                    )}
-                    {t("Save copy", "存到服务器")}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="whitespace-nowrap px-2.5"
-                    disabled={!!busy}
-                    onClick={() => action("kindle")}
-                  >
-                    {busy === "kindle" ? (
-                      <LoaderCircle
-                        size={14}
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Send size={14} aria-hidden="true" />
-                    )}
-                    Kindle
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="whitespace-nowrap px-2.5"
-                    disabled={!!busy}
-                    onClick={() => action("weread")}
-                  >
-                    {busy === "weread" ? (
-                      <LoaderCircle
-                        size={14}
-                        className="animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Smartphone size={14} aria-hidden="true" />
-                    )}
-                    {t("WeRead", "微信读书")}
-                  </Button>
-                </div>
-
-                {onDeleteHistory && (
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    disabled={!!busy}
-                    onClick={() => onDeleteHistory(b)}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    {t("Delete history entry", "删除此记录")}
-                  </Button>
-                )}
               </div>
-
-              {/* Center column: Title, authors, badges, synopsis */}
-              <div className="detail-main-col">
-                <div>
-                  <Dialog.Title className="text-[22px] font-bold leading-snug text-[var(--text-strong)]">
-                    {b.name}
-                  </Dialog.Title>
-                  <Dialog.Description asChild>
-                    <div className="detail-authors">
-                      {b.authors?.length ? (
-                        <>
-                          <span className="detail-authors-prefix">
-                            {t("by", "作者")}
-                          </span>
-                          {b.authors.map((author) => (
-                            <button
-                              key={author}
-                              type="button"
-                              className="detail-author-btn"
-                              onClick={() => searchAuthor(author)}
-                            >
-                              <Search
-                                size={12}
-                                className="mt-[3px] shrink-0 text-[var(--muted)]"
-                                aria-hidden="true"
-                              />
-                              <span>{author}</span>
-                            </button>
-                          ))}
-                        </>
-                      ) : (
-                        <span className="detail-authors-prefix">
-                          {t("Unknown author", "未知作者")}
-                        </span>
-                      )}
-                    </div>
-                  </Dialog.Description>
-                </div>
-
-                <div className="chip-row">
-                  {ext && (
-                    <span
-                      translate="no"
-                      className={`fmt-pill ${formatBadgeClass(ext)}`}
-                    >
-                      {ext}
-                    </span>
-                  )}
-                  {rating && (
-                    <span
-                      className="pill-link tabular"
-                      title={t("Reader rating", "读者评分")}
-                      translate="no"
-                    >
-                      <Star
-                        size={12}
-                        className="text-amber-400"
-                        fill="currentColor"
-                        aria-hidden="true"
-                      />
-                      {rating}
-                    </span>
-                  )}
-                  {qualityLabel && (
-                    <span
-                      className="pill-link tabular"
-                      title={t("File quality score", "文件质量评分")}
-                    >
-                      <ShieldCheck
-                        size={12}
-                        className="text-[var(--success)]"
-                        aria-hidden="true"
-                      />
-                      {qualityLabel}
-                    </span>
-                  )}
-                  {b.year && b.year !== "0" && (
-                    <span className="pill-link tabular">{b.year}</span>
-                  )}
-                  {b.language && <span className="pill-link">{b.language}</span>}
-                  {b.pages && (
-                    <span className="pill-link tabular">
-                      {b.pages} {t("pages", "页")}
-                    </span>
-                  )}
-                </div>
-
-                {categories.length > 0 && (
-                  <div className="chip-row">
-                    {categories.map((cat) => (
-                      <span
-                        key={cat}
-                        className="rounded-md border border-[var(--line)] bg-[var(--soft)] px-2 py-0.5 text-xs text-[var(--muted)]"
-                      >
-                        {cat}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {detail.isLoading && !b.description && (
-                  <div className="detail-panel flex items-center gap-2 text-xs text-[var(--muted)]">
-                    <LoaderCircle
-                      size={14}
-                      className="animate-spin"
-                      aria-hidden="true"
-                    />
-                    {t("Loading full metadata…", "正在加载完整元数据…")}
-                  </div>
-                )}
-
-                {detail.error && <p role="alert">{msg(detail.error.message)}</p>}
-
-                <div className="detail-panel">
-                  <div className="detail-panel-head">
-                    <div className="detail-panel-title">
-                      {t("Synopsis", "图书简介")}
-                    </div>
-                    {canCollapse && (
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-text)] hover:underline"
-                        onClick={() => setExpanded((v) => !v)}
-                      >
-                        {expanded
-                          ? t("Show less", "收起")
-                          : t("Show more", "展开全部")}
-                        {expanded ? (
-                          <ChevronUp size={13} aria-hidden="true" />
-                        ) : (
-                          <ChevronDown size={13} aria-hidden="true" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  <div className="detail-synopsis">
-                    {visibleParagraphs.length > 0 ? (
-                      visibleParagraphs.map((para, i) => <p key={i}>{para}</p>)
-                    ) : (
-                      <p className="text-[var(--muted)]">
-                        {t(
-                          "No synopsis provided for this edition.",
-                          "此版本暂无简介。",
-                        )}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {b.authors?.[0] && (
-                  <div className="chip-row">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => searchAuthor(b.authors![0])}
-                    >
-                      <Search size={12} aria-hidden="true" />
-                      {t("More by author", "搜索同作者")}
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              {/* Right column: Metadata & Delivery status */}
-              <div className="detail-meta-col">
-                <div className="detail-panel">
-                  <div className="detail-panel-title">
-                    {t("Details", "版本信息")}
-                  </div>
-                  <dl>
-                    {(
-                      [
-                        [t("Publisher", "出版社"), b.publisher],
-                        [
-                          t("Year", "出版年份"),
-                          b.year && b.year !== "0" ? b.year : "",
-                        ],
-                        [t("Edition", "版次"), b.edition],
-                        [t("Language", "语言"), b.language],
-                        [t("Pages", "页数"), b.pages],
-                        ["ISBN", b.isbn_13 || b.isbn || b.isbn_10],
-                        [
-                          t("File", "文件"),
-                          [ext, b.size].filter(Boolean).join(" · "),
-                        ],
-                        [t("Downloaded", "下载日期"), b.date],
-                      ] as const
-                    ).map(
-                      ([k, v]) =>
-                        v && (
-                          <div key={k}>
-                            <dt>{k}</dt>
-                            <dd
-                              className="tabular"
-                              translate={k === "ISBN" ? "no" : undefined}
-                            >
-                              {v}
-                            </dd>
-                          </div>
-                        ),
-                    )}
-                  </dl>
-                </div>
-
-                <div className="detail-panel">
-                  <div className="detail-panel-title">
-                    {t("Delivery Targets", "发送目标")}
-                  </div>
-                  <div className="hub-list">
-                    <Link className="hub-row" to="/files" onClick={close}>
-                      <span>{t("Server library", "服务器书库")}</span>
-                      <span className="status-dot ok">
-                        <span className="status-dot-label">
-                          {s.options.Folder || t("Root", "根目录")}
-                        </span>
-                      </span>
-                    </Link>
-                    <Link
-                      className="hub-row"
-                      to="/settings/kindle"
-                      onClick={close}
-                    >
-                      <span>Kindle</span>
-                      <span className={`status-dot ${kindleReady ? "ok" : ""}`}>
-                        <span
-                          className="status-dot-label"
-                          title={kindleReady ? s.options.Kindle.to : undefined}
-                        >
-                          {kindleReady
-                            ? s.options.Kindle.to
-                            : t("Configure", "未配置")}
-                        </span>
-                      </span>
-                    </Link>
-                    <Link
-                      className="hub-row"
-                      to="/settings/weread"
-                      onClick={close}
-                    >
-                      <span>{t("WeRead", "微信读书")}</span>
-                      <span className={`status-dot ${s.weRead ? "ok" : ""}`}>
-                        <span className="status-dot-label">
-                          {s.weRead
-                            ? t("Connected", "已授权")
-                            : t("Connect", "未授权")}
-                        </span>
-                      </span>
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

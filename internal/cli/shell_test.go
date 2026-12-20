@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"slices"
@@ -239,13 +241,16 @@ func TestShellDownloadKindleActionReturnsToCompletion(t *testing.T) {
 		t.Fatal("cancel did not return to download completion")
 	}
 	chooseKindle()
+	if strings.Contains(ansi.Strip(m.View().Content), "EPUB content check enabled") {
+		t.Error("unexpected EPUB check without configuration")
+	}
 	m, _ = shellStep(m, key("right"))
 	m, cmd = shellStep(m, key("enter"))
 	m, _ = shellStep(m, cmd())
 	if m.kind != "download" || !strings.Contains(ansi.Strip(m.View().Content), "Set up Kindle in /config kindle") {
 		t.Fatal("missing Kindle settings did not return to download completion")
 	}
-	if err := config.SaveKindleConfig(zlib.KindleConfig{To: "reader@kindle.com", From: "sender@example.com", SMTPHost: "smtp.example.com", SMTPPort: 587}); err != nil {
+	if err := config.SaveKindleConfig(zlib.KindleConfig{To: "reader@kindle.com", From: "sender@example.com", SMTPHost: "smtp.example.com", SMTPPort: 587, CheckContent: true}); err != nil {
 		t.Fatal(err)
 	}
 	chooseKindle()
@@ -261,6 +266,9 @@ func TestShellDownloadKindleActionReturnsToCompletion(t *testing.T) {
 		t.Fatal("canceling password setup did not return to the saved file")
 	}
 	chooseKindle()
+	if !strings.Contains(ansi.Strip(m.View().Content), "EPUB content check enabled") {
+		t.Error("missing EPUB check in confirmation")
+	}
 	m, _ = shellStep(m, key("right"))
 	m, cmd = shellStep(m, key("enter"))
 	m, _ = shellStep(m, cmd())
@@ -287,23 +295,37 @@ func TestShellDownloadKindleActionReturnsToCompletion(t *testing.T) {
 	if err != nil || stored[kindleSMTPPasswordEnv] != "fixture-password" {
 		t.Fatal("SMTP password was not saved for the next run")
 	}
-	sent := m.page.(kindleSendModel)
-	sent.done = true
-	m.page = sent
-	m, _ = shellStep(m, shellEvent{generation: m.generation, msg: tea.QuitMsg{}})
+	if !strings.Contains(ansi.Strip(m.View().Content), "Checking EPUB content") {
+		t.Error("missing check during send")
+	}
+	// Advance the check without running the returned SMTP command.
+	m, cmd = shellStep(m, shellEvent{generation: m.generation, msg: kindleCheckedMsg{delivery: &zlib.KindleDelivery{}}})
+	view := ansi.Strip(m.View().Content)
+	if cmd == nil || !strings.Contains(view, "EPUB content check passed") || !strings.Contains(view, "Sending to Kindle...") || strings.Contains(view, "Checking EPUB content") {
+		t.Fatalf("missing separate send stage: %s", view)
+	}
+	m, cmd = shellStep(m, shellEvent{generation: m.generation, msg: kindleSendDoneMsg{}})
+	m = finishListTransition(t, m, cmd)
 	if m.kind != "download" || !strings.Contains(ansi.Strip(m.View().Content), "Email sent to Kindle") {
 		t.Fatal("Kindle result did not return to download completion")
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "EPUB content check passed") {
+		t.Error("missing successful check result")
 	}
 	chooseKindle()
 	m, _ = shellStep(m, key("right"))
 	m, cmd = shellStep(m, key("enter"))
 	m, _ = shellStep(m, cmd())
 	failed := m.page.(kindleSendModel)
+	failed.checking, failed.checked = false, true
 	failed.err = errors.New("SMTP timeout")
 	m.page = failed
 	m, _ = shellStep(m, shellEvent{generation: m.generation, msg: tea.QuitMsg{}})
 	if m.kind != "kindle-error" || !strings.Contains(ansi.Strip(m.View().Content), "Check your Kindle inbox") {
 		t.Fatal("failed send did not show the delivery warning")
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "EPUB content check passed") {
+		t.Fatal("timeout discarded the completed content check")
 	}
 	m, cmd = shellStep(m, key("esc"))
 	m, _ = shellStep(m, cmd())
@@ -1212,5 +1234,53 @@ func TestCommandDialogKeyHintsStayWhole(t *testing.T) {
 		if !strings.Contains(screen, "Enter run • Esc close") {
 			t.Fatalf("width %d: the Enter and Esc hints are split or missing:\n%s", width, screen)
 		}
+	}
+}
+
+func TestKindlePickerCheckNotice(t *testing.T) {
+	isolateConfigHome(t)
+	for _, tc := range []struct {
+		name          string
+		enabled, want bool
+	}{{"book.EPUB", true, true}, {"book.epub", false, false}, {"book.pdf", true, false}} {
+		if err := config.SaveKindleConfig(zlib.KindleConfig{CheckContent: tc.enabled}); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(downloadDirEnvVar, bookDir(t, tc.name))
+		shell := newShellModel()
+		shell.openKindle("")
+		picker := shell.page.(sendFileModel)
+		picker = fileModelStep(t, picker, picker.Init()())
+		picker = fileModelStep(t, picker, key("enter"))
+		if !picker.confirm || strings.Contains(ansi.Strip(picker.View().Content), "EPUB content check enabled") != tc.want {
+			t.Errorf("%s enabled=%t note=%q", tc.name, tc.enabled, picker.note)
+		}
+	}
+}
+
+func TestKindleAuthFailureShowsContentResult(t *testing.T) {
+	m := newShellModel()
+	m.width, m.height = 80, 24
+	failure := fmt.Errorf("%w: %w", zlib.ErrSMTPSend, &textproto.Error{Code: 535, Msg: "Authentication failed"})
+	m.open("kindle-send", kindleSendModel{filePath: "book.epub", cfg: zlib.KindleConfig{CheckContent: true}, err: failure, checked: true})
+	m, _ = shellStep(m, shellEvent{generation: m.generation, msg: tea.QuitMsg{}})
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "EPUB content check passed") || strings.Contains(view, "Check your Kindle inbox") || !strings.Contains(view, "Email not sent") {
+		t.Errorf("incorrect failure feedback: %s", view)
+	}
+}
+
+func TestKindleCheckCanceledInShell(t *testing.T) {
+	m := newShellModel()
+	m.open("kindle-send", newKindleSendModel("book.epub", zlib.KindleConfig{CheckContent: true}, "fixture"))
+	m, quit := shellStep(m, key("ctrl+c"))
+	m, send := shellStep(m, shellEvent{generation: m.generation, msg: kindleCheckedMsg{delivery: &zlib.KindleDelivery{}}})
+	if send != nil {
+		t.Fatal("late check started SMTP after cancellation")
+	}
+	m = finishListTransition(t, m, quit)
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(view, "Email not sent") || strings.Contains(view, "inbox") || strings.Contains(view, "check passed") {
+		t.Fatalf("misleading cancellation: %s", view)
 	}
 }

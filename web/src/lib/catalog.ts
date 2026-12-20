@@ -1,3 +1,28 @@
+import type { Settings } from "../api";
+
+// A shared or explicitly reset search must not inherit the viewer's defaults.
+export function searchParams(raw: string, defaults: Settings["options"]) {
+  const params = new URLSearchParams(raw);
+  const filters = {
+    format: defaults.Format,
+    language: defaults.Language,
+    order: defaults.Order,
+    exact: defaults.Exact,
+    from: defaults.FromYear,
+    to: defaults.ToYear,
+    count: defaults.PageSize === 24 ? 0 : defaults.PageSize,
+  };
+  if (
+    !params.has("custom") &&
+    !Object.keys(filters).some((k) => params.has(k))
+  ) {
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) params.set(key, String(value));
+    }
+  }
+  return params;
+}
+
 export const SEARCH_FORMATS = [
   "epub",
   "pdf",

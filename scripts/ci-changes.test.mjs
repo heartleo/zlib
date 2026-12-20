@@ -46,6 +46,14 @@ test('anything not known to be safe runs the Go jobs', () => {
   }
 });
 
+test('every change that can alter a released container runs the native smoke tests', () => {
+  for (const file of [
+    'Dockerfile', '.dockerignore', 'compose.yaml', 'scripts/docker-smoke.sh',
+    'web/package-lock.json', 'web/src/main.tsx', 'scripts/image-release.mjs',
+    '.github/workflows/images.yml', '.github/workflows/release.yml',
+  ]) assert.equal(goJobsNeeded([file]).needed, true, file);
+});
+
 test('one Go-relevant file among docs is enough to run the Go jobs', () => {
   assert.deepEqual(goJobsNeeded(['docs/usage.md', 'internal/cli/root.go', 'site/index.html']), {
     needed: true,

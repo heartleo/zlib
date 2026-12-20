@@ -1,9 +1,12 @@
 package zlib
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/http/httptest"
@@ -457,5 +460,120 @@ func TestSendToKindleSucceedsOnceTheServerAcceptedTheMessage(t *testing.T) {
 	}
 	if err != nil {
 		t.Fatalf("SendToKindle() = %v after the server accepted the message; a retry would send it twice", err)
+	}
+}
+
+func TestKindleSkipsDisabledAndNonEPUBChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		check bool
+	}{{"default.epub", false}, {"book.pdf", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tc.name)
+			data := []byte("fixture: malformed package")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			f := startFakeSMTP(t, smtpTestTLS(t), true, false)
+			cfg := kindleTestConfig(f.port, SMTPSecurityTLS)
+			cfg.CheckContent = tc.check
+			if err := SendToKindle(path, cfg, "fixture"); err != nil {
+				t.Fatal(err)
+			}
+			if s := <-f.sessions; !strings.Contains(s.data, base64.StdEncoding.EncodeToString(data)) {
+				t.Fatal("original attachment not delivered")
+			}
+		})
+	}
+}
+
+func validKindleEPUB(t *testing.T) string {
+	t.Helper()
+	var data bytes.Buffer
+	zw := zip.NewWriter(&data)
+	for name, content := range map[string]string{
+		"META-INF/container.xml": `<container><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
+		"book.opf":               `<package><metadata/><manifest><item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="ch"/></spine></package>`,
+		"ch.xhtml":               "<p>fixture</p>",
+	} {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "valid.epub")
+	if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestPrepareKindleDeliveryDefersSMTPAndFreezesCheckedBytes(t *testing.T) {
+	f := startFakeSMTP(t, smtpTestTLS(t), true, false)
+	cfg := kindleTestConfig(f.port, SMTPSecurityTLS)
+	cfg.CheckContent = true
+	path := validKindleEPUB(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery, err := PrepareKindleDelivery(t.Context(), path, cfg, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-f.accepted:
+		t.Fatal("preparation opened an SMTP connection")
+	default:
+	}
+	if err := os.WriteFile(path, []byte("changed after checking"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := delivery.Send(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-f.sessions; !strings.Contains(strings.Join(strings.Fields(s.data), ""), base64.StdEncoding.EncodeToString(before)) {
+		t.Fatal("SMTP did not send the bytes inspected by the check")
+	}
+}
+
+func TestPreparedKindleDeliveryCanceledBeforeSend(t *testing.T) {
+	f := startFakeSMTP(t, smtpTestTLS(t), true, false)
+	cfg := kindleTestConfig(f.port, SMTPSecurityTLS)
+	cfg.CheckContent = true
+	delivery, err := PrepareKindleDelivery(t.Context(), validKindleEPUB(t), cfg, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := delivery.Send(ctx); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrSMTPSend) {
+		t.Fatalf("expected canceled send, got %v", err)
+	}
+	select {
+	case <-f.accepted:
+		t.Fatal("canceled send opened an SMTP connection")
+	default:
+	}
+}
+
+func TestKindleRejectsBrokenEPUBBeforeSMTP(t *testing.T) {
+	f := startFakeSMTP(t, smtpTestTLS(t), true, false)
+	cfg := kindleTestConfig(f.port, SMTPSecurityTLS)
+	cfg.CheckContent = true
+	err := SendToKindle(kindleTestFile(t), cfg, "fixture")
+	if err == nil || !strings.Contains(err.Error(), "Email not sent") || !strings.Contains(err.Error(), "Could not read") {
+		t.Errorf("expected a content error, got %v", err)
+	}
+	select {
+	case <-f.accepted:
+		t.Fatal("blocked book reached SMTP")
+	default:
 	}
 }

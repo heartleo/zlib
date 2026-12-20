@@ -3,7 +3,7 @@ WORKDIR /src/web
 COPY web/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-fund --no-audit
 COPY web/ ./
-RUN npm run build
+RUN npm run build && test -s /src/internal/server/static/embedded/index.html
 
 FROM --platform=$BUILDPLATFORM golang:1.26.12 AS build
 WORKDIR /src
@@ -21,6 +21,6 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build --chown=1000:1000 /out/ /
 ENV HOME=/data ZLIB_DATA_DIR=/data ZLIB_DOWNLOAD_DIR=/downloads
 USER 1000:1000
-EXPOSE 8080
+EXPOSE 18765
 ENTRYPOINT ["/zlib"]
-CMD ["serve","--addr","0.0.0.0:8080"]
+CMD ["serve","--addr","0.0.0.0:18765"]

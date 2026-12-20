@@ -41,8 +41,11 @@ func isSecretSetting(key string) bool { return key == googleBooksKeyEnv || key =
 var settingsEnvironment map[string]string
 
 // settingEnvNames is every name the settings read: the keys plus the
-// Google Books key alias, which has no row of its own.
-func settingEnvNames() []string { return append(slices.Clone(settingKeys), googleBooksKeyAliasEnv) }
+// Google Books key alias and the Kindle delivery environment.
+func settingEnvNames() []string {
+	return append(slices.Clone(settingKeys), googleBooksKeyAliasEnv, kindleSMTPPasswordEnv,
+		"ZLIB_KINDLE_TO", "ZLIB_KINDLE_FROM", "ZLIB_SMTP_HOST", "ZLIB_SMTP_PORT", "ZLIB_SMTP_SECURITY")
+}
 
 func captureSettingsEnvironment() {
 	settingsEnvironment = make(map[string]string)

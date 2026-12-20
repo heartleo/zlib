@@ -28,10 +28,11 @@ const (
 	kindleFromKey     = "KINDLE_FROM"
 	kindleHostKey     = "KINDLE_SMTP_HOST"
 	kindlePortKey     = "KINDLE_SMTP_PORT"
+	kindleCheckKey    = "KINDLE_CHECK_CONTENT"
 	kindleSecurityKey = "KINDLE_SMTP_SECURITY"
 )
 
-var kindleSettingKeys = []string{kindleToKey, kindleFromKey, kindleHostKey, kindlePortKey, kindleSecurityKey}
+var kindleSettingKeys = []string{kindleToKey, kindleFromKey, kindleHostKey, kindlePortKey, kindleSecurityKey, kindleCheckKey}
 
 // wereadAccountKey is the WeRead login row. It is not an editable value:
 // Enter opens the account page.
@@ -63,6 +64,7 @@ var settingLabels = map[string]string{
 	kindleHostKey:       "SMTP host",
 	kindlePortKey:       "SMTP port",
 	kindleSecurityKey:   "SMTP security",
+	kindleCheckKey:      "Check EPUB content before sending",
 	wereadAccountKey:    "WeRead account",
 	wereadProxyEnv:      "WeRead proxy",
 	googleBooksKeyEnv:   "Google Books key",
@@ -221,6 +223,10 @@ func kindleSettingValues(cfg zlib.KindleConfig) []settingValue {
 		{Key: kindleHostKey, Value: cfg.SMTPHost, Saved: cfg.SMTPHost},
 		{Key: kindlePortKey, Saved: strconv.Itoa(cfg.SMTPPort)},
 		{Key: kindleSecurityKey, Saved: cfg.SMTPSecurity},
+		{Key: kindleCheckKey, Value: strconv.FormatBool(cfg.CheckContent)},
+	}
+	if cfg.CheckContent {
+		values[5].Saved = "true"
 	}
 	if cfg.SMTPPort > 0 {
 		values[3].Value = strconv.Itoa(cfg.SMTPPort)
@@ -252,7 +258,7 @@ func kindleSettingValues(cfg zlib.KindleConfig) []settingValue {
 
 func isKindleSetting(key string) bool {
 	switch key {
-	case kindleToKey, kindleFromKey, kindleHostKey, kindlePortKey, kindleSecurityKey:
+	case kindleToKey, kindleFromKey, kindleHostKey, kindlePortKey, kindleSecurityKey, kindleCheckKey:
 		return true
 	}
 	return false
@@ -308,6 +314,10 @@ func (m *settingsModel) edit(key string) tea.Cmd {
 	m.returnPage = m.page
 	m.returnCursor = m.cursor
 	m.key = key
+	if key == kindleCheckKey {
+		m.saveKindle(strconv.FormatBool(!m.kindle.CheckContent))
+		return nil
+	}
 	m.page = "edit"
 	m.message = ""
 	m.discard = false
@@ -524,6 +534,8 @@ func (m *settingsModel) saveKindle(value string) {
 			}
 			cfg.SMTPPort = port
 		}
+	case kindleCheckKey:
+		cfg.CheckContent = value == "true"
 	case kindleSecurityKey:
 		// Empty resets to the port's standard mode.
 		value = strings.ToLower(value)
@@ -549,7 +561,9 @@ func (m *settingsModel) saveKindle(value string) {
 		return
 	}
 	m.fromChoice = false // a saved value leaves the choice page too
-	m.back()
+	if m.key != kindleCheckKey {
+		m.back()
+	}
 	m.message = "Saved"
 }
 
@@ -843,6 +857,9 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "pgup":
 			m.cursor = max(0, m.cursor-max(1, m.height-10))
 		case "space":
+			if m.selectedSetting().Key == kindleCheckKey {
+				return m, m.edit(kindleCheckKey)
+			}
 			if m.page == "browse" {
 				m.input.SetValue(m.directory)
 				m.page = "edit"
@@ -929,6 +946,9 @@ func (m settingsModel) settingRows(width, available int) []string {
 		name := ansi.Truncate(label, labelWidth, "…")
 		row := name + strings.Repeat(" ", max(0, labelWidth-ansi.StringWidth(name))+2)
 		row += ansi.Truncate(value, valueWidth, "…")
+		if key == kindleCheckKey {
+			row = ansi.Truncate(checkboxMark(m.kindle.CheckContent)+" "+label, max(1, width-2), "…")
+		}
 		if i == m.cursor {
 			selected = len(lines)
 		}
@@ -960,6 +980,8 @@ func (m settingsModel) settingsListView(width, height int, title string) tea.Vie
 	enter := "edit"
 	if key := m.selectedSetting().Key; key == wereadAccountKey || key == zlib.EnvDomain {
 		enter = "open"
+	} else if key == kindleCheckKey {
+		enter = "toggle"
 	}
 	footer := helpModel.ShortHelpView([]keys.Binding{uiKey("esc", "back"), uiKey("enter", enter), uiKey("↑/↓", "select")})
 	lines := []string{lipgloss.NewStyle().Foreground(currentTheme.Accent).Bold(true).Render(title), ""}

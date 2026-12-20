@@ -54,6 +54,11 @@ nonzero exit status as failure and retain the error message. An empty result is
 still JSON: an empty `items` array for history, an empty `books` array or `[]` for
 book lists. Any non-JSON output is an unexpected response, not an empty result.
 
+Catalog searches retry HTTP 502, 503 and 504 up to twice. If the gateway
+error persists, report the failed query separately from searches with no
+matches. Retry only that query later, with the same page and filters. Keep
+successful results and do not repeat completed downloads.
+
 Show a compact table with title, author, year, format and size where present.
 For long recommendation lists, show a useful subset and state the displayed and
 total counts. Missing fields mean unknown, especially on recommendation feeds;

@@ -1,18 +1,19 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import { twMerge } from "tailwind-merge";
+import { cn } from "@/lib/utils";
 import type { ComponentProps } from "react";
 
 const variants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-[10px] text-sm font-medium transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] touch-manipulation select-none",
+  "inline-flex items-center justify-center gap-2 rounded-[10px] [&_[data-icon]]:size-4 text-sm font-medium transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] touch-manipulation select-none",
   {
     variants: {
       variant: {
         default:
-          "bg-[var(--accent-solid)] text-white shadow-[0_0_20px_var(--accent-glow)] hover:bg-[var(--accent-hover)]",
+          "bg-primary text-primary-foreground shadow-sm hover:bg-[var(--accent-hover)]",
         outline:
           "border border-[var(--line-strong)] bg-[var(--panel-2)] text-[var(--text)] hover:bg-[var(--soft)] hover:border-[var(--accent-border)]",
-        ghost: "text-[var(--muted)] hover:bg-[var(--soft)] hover:text-[var(--text)]",
+        ghost:
+          "text-[var(--muted)] hover:bg-[var(--soft)] hover:text-[var(--text)]",
         subtle:
           "bg-[var(--tint)] text-[var(--accent-text)] border border-[var(--tint-border)] hover:bg-[var(--tint-hover)]",
         danger:
@@ -39,9 +40,6 @@ export function Button({
   VariantProps<typeof variants> & { asChild?: boolean }) {
   const Comp = asChild ? Slot : "button";
   return (
-    <Comp
-      className={twMerge(variants({ variant, size }), className)}
-      {...props}
-    />
+    <Comp className={cn(variants({ variant, size }), className)} {...props} />
   );
 }

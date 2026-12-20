@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Decides whether a change needs the Go jobs in .github/workflows/ci.yml
-// (build, the test matrix, govulncheck). It reads changed paths, one per line,
+// (build, container, vet, test, govulncheck). It reads changed paths, one per line,
 // on stdin and prints `go=true` or `go=false` for $GITHUB_OUTPUT.
 //
 // The rule fails safe: the Go jobs are skipped only when every changed file is
@@ -43,7 +43,6 @@ export const safeFiles = [
   '.github/workflows/govulncheck.yml',
   '.github/workflows/pages.yml',
   '.github/workflows/pullfrog.yml',
-  '.github/workflows/release.yml',
   'scripts/build-zh.mjs',
   'scripts/check.sh',
   'scripts/check-docs.mjs',

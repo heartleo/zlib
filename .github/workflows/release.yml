@@ -87,8 +87,8 @@ jobs:
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
 
-      # Signed build provenance ties every archive, MCP bundle and checksums.txt
-      # to this workflow run and commit; `gh attestation verify` checks it.
+      # After the maintainer publishes the draft, images.yml checks this
+      # provenance for checksums.txt against the exact release tag and commit.
       - name: Attest release artifacts
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -97,34 +97,3 @@ jobs:
             dist/*.zip
             dist/mcpb/*.mcpb
             dist/checksums.txt
-
-  images:
-    needs: goreleaser
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Publish Linux images
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
-          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          version="${GITHUB_REF_NAME#v}"
-          images=("ghcr.io/${GITHUB_REPOSITORY,,}")
-          if [[ -n "$HUB_USER" && -n "$HUB_TOKEN" ]]; then
-            echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
-            images+=("$HUB_USER/zlib")
-          fi
-          tags=()
-          for image in "${images[@]}"; do
-            tags+=(-t "$image:$version")
-            if [[ "$version" != *-* ]]; then tags+=(-t "$image:latest"); fi
-          done
-          docker buildx create --use
-          docker buildx build --platform linux/amd64,linux/arm64 --push \
-            --build-arg VERSION="$GITHUB_REF_NAME" "${tags[@]}" .

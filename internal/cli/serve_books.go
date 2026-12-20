@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"image/jpeg"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,10 +37,27 @@ func webRef(w http.ResponseWriter, r *http.Request) string {
 	return ref
 }
 
+// Some feeds encode punctuation as HTML entities, even in plain-text titles.
+// Clean the decoded text again because numeric references can encode controls.
+func webLabel(s string) string {
+	if !strings.Contains(s, "&") || !strings.Contains(s, ";") {
+		return s
+	}
+	return safeText(html.UnescapeString(s))
+}
+
 // Only expose local image IDs. Remote links can contain signed parameters.
 func (a *webApp) public(b zlib.Book) zlib.Book {
 	b.URL = ""
 	b.DownloadURL = ""
+	b.Name = webLabel(b.Name)
+	b.Authors = slices.Clone(b.Authors)
+	for i, author := range b.Authors {
+		b.Authors[i] = webLabel(author)
+	}
+	b.Publisher = webLabel(b.Publisher)
+	b.Categories = webLabel(b.Categories)
+	b.Edition = webLabel(b.Edition)
 	if b.Cover != "" {
 		id := fmt.Sprintf("%x", sha256.Sum256([]byte(b.Cover)))
 		a.coverMu.Lock()
@@ -52,6 +72,9 @@ func (a *webApp) public(b zlib.Book) zlib.Book {
 }
 
 func (a *webApp) cacheBookCover(ref, raw string) {
+	if raw == "" {
+		return
+	}
 	a.coverMu.Lock()
 	if a.bookCovers == nil || len(a.bookCovers) >= 4096 {
 		a.bookCovers = make(map[string]string)
@@ -72,14 +95,14 @@ func (a *webApp) acquireCoverSlot(ctx context.Context) (func(), bool) {
 	}
 }
 
-func (a *webApp) serveCover(w http.ResponseWriter, r *http.Request, c *zlib.Client, raw string) {
+func tryServeCover(w http.ResponseWriter, r *http.Request, c *zlib.Client, raw string) bool {
 	img, err := c.FetchCover(r.Context(), raw)
 	if err != nil {
-		http.NotFound(w, r)
-		return
+		return false
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	_ = jpeg.Encode(w, img, nil)
+	return true
 }
 
 func (a *webApp) cover(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +119,9 @@ func (a *webApp) cover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.CloseIdleConnections()
-	a.serveCover(w, r, c, raw)
+	if !tryServeCover(w, r, c, raw) {
+		http.NotFound(w, r)
+	}
 }
 
 func (a *webApp) bookCover(w http.ResponseWriter, r *http.Request) {
@@ -113,25 +138,32 @@ func (a *webApp) bookCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.CloseIdleConnections()
-	if !ok {
-		release, acquired := a.acquireCoverSlot(r.Context())
-		if !acquired {
+	if ok {
+		if tryServeCover(w, r, c, raw) {
 			return
 		}
-		b, err := c.FetchBookContext(r.Context(), ref)
-		release()
-		if err != nil {
-			webError(w, err)
-			return
+		// A signed detail URL can expire. Keep any concurrent refresh.
+		a.coverMu.Lock()
+		if a.bookCovers[ref] == raw {
+			delete(a.bookCovers, ref)
 		}
-		raw = b.Cover
-		a.cacheBookCover(ref, raw)
+		a.coverMu.Unlock()
 	}
-	if raw == "" {
+	release, acquired := a.acquireCoverSlot(r.Context())
+	if !acquired {
+		return
+	}
+	b, err := c.FetchBookContext(r.Context(), ref)
+	release()
+	if err != nil {
+		webError(w, err)
+		return
+	}
+	if b.Cover == "" || b.Cover == raw || !tryServeCover(w, r, c, b.Cover) {
 		http.NotFound(w, r)
 		return
 	}
-	a.serveCover(w, r, c, raw)
+	a.cacheBookCover(ref, b.Cover)
 }
 
 type webBook struct {
@@ -195,6 +227,7 @@ func (b webBook) MarshalJSON() ([]byte, error) {
 }
 
 type webFeed struct {
+	Partial    bool      `json:"partial,omitempty"`
 	Books      []webBook `json:"books"`
 	Page       int       `json:"page"`
 	TotalPages int       `json:"total_pages"`
@@ -212,6 +245,7 @@ func (a *webApp) books(w http.ResponseWriter, r *http.Request) {
 	page := pageParam(r)
 	result := zlib.SearchResult{Page: page, TotalPages: 1}
 	var dates []string
+	partial := false
 	feed := r.PathValue("feed")
 	switch feed {
 	case "search":
@@ -232,6 +266,7 @@ func (a *webApp) books(w http.ResponseWriter, r *http.Request) {
 		result, err = c.SavedBooksContext(ctx, page)
 		result.Books = a.favorites.Merge(user, result.Books, page)
 		if len(result.Books) > 0 {
+			partial = err != nil
 			err = nil
 		}
 	case "history":
@@ -256,17 +291,23 @@ func (a *webApp) books(w http.ResponseWriter, r *http.Request) {
 		if i < len(dates) {
 			date = dates[i]
 		}
-		pub := a.public(b)
-		if pub.Cover == "" && (feed == "history" || feed == "favorites") {
-			if ref := service.Ref(b); ref != "" {
-				if id, h, ok := strings.Cut(ref, ":"); ok && validOPDSSegment(id) && validOPDSSegment(h) {
-					pub.Cover = "/api/v1/book/" + ref + "/cover"
-				}
-			}
-		}
-		out[i] = webBook{Book: pub, Date: date}
+		out[i] = webBook{Book: a.publicFeedBook(feed, b), Date: date}
 	}
-	server.JSON(w, webFeed{Books: out, Page: result.Page, TotalPages: result.TotalPages})
+	server.JSON(w, webFeed{Partial: partial, Books: out, Page: result.Page, TotalPages: result.TotalPages})
+}
+
+func (a *webApp) publicFeedBook(feed string, b zlib.Book) zlib.Book {
+	// History often returns stale covers. Resolve a fresh URL only when requested.
+	if feed == "history" || (feed == "favorites" && b.Cover == "") {
+		ref := service.Ref(b)
+		if id, h, ok := strings.Cut(ref, ":"); ok && validOPDSSegment(id) && validOPDSSegment(h) {
+			b.Cover = ""
+			pub := a.public(b)
+			pub.Cover = "/api/v1/book/" + ref + "/cover"
+			return pub
+		}
+	}
+	return a.public(b)
 }
 
 func (a *webApp) book(w http.ResponseWriter, r *http.Request) {
@@ -359,25 +400,76 @@ func (a *webApp) files(w http.ResponseWriter, r *http.Request) {
 	server.JSON(w, map[string]any{"files": files, "root": a.root})
 }
 
+func savedFileError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, os.ErrInvalid):
+		server.Fail(w, 400, "invalid_input")
+	case errors.Is(err, os.ErrNotExist):
+		server.Fail(w, 404, "not_found")
+	default:
+		server.Fail(w, 500, "save_failed")
+	}
+}
+
 func (a *webApp) downloadFile(w http.ResponseWriter, r *http.Request) {
 	rel := r.URL.Query().Get("path")
 	f, info, err := service.OpenSavedFile(a.root, rel)
 	if err != nil {
-		switch {
-		case errors.Is(err, os.ErrInvalid):
-			server.Fail(w, 400, "invalid_input")
-		case errors.Is(err, os.ErrNotExist):
-			server.Fail(w, 404, "not_found")
-		default:
-			server.Fail(w, 500, "save_failed")
-		}
+		savedFileError(w, err)
 		return
 	}
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
-	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
-	_, _ = io.Copy(w, f)
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+var deliveryFormats = map[string]service.DeliveryFormats{
+	"kindle": webFormats(zlib.KindleFormats),
+	"weread": webFormats(weread.ImportFormats),
+}
+
+func webFormats(extensions []string) service.DeliveryFormats {
+	formats := make(service.DeliveryFormats, len(extensions))
+	for i, ext := range extensions {
+		formats[i] = strings.TrimPrefix(strings.ToLower(ext), ".")
+	}
+	return formats
+}
+
+type webDelivery func(context.Context, string) error
+
+// Check the destination before opening a stream, which spends download quota.
+func (p webPreferences) prepareDelivery(target string) (webDelivery, string) {
+	switch target {
+	case "kindle":
+		if !p.kindleReady() {
+			return nil, "kindle_settings"
+		}
+		return func(ctx context.Context, file string) error {
+			return zlib.SendToKindleContext(ctx, file, p.Kindle, p.SMTP)
+		}, ""
+	case "weread":
+		creds, err := config.LoadWeRead()
+		if err != nil || !creds.Valid() {
+			return nil, "weread_settings"
+		}
+		reader := p.weReadClient(weread.WithCredentials(creds), weread.WithCredentialsSaver(config.WeReadSaver(creds)))
+		return func(ctx context.Context, file string) error {
+			_, err := reader.ImportBook(ctx, file, nil)
+			return err
+		}, ""
+	default:
+		return nil, "invalid_input"
+	}
+}
+
+func (send webDelivery) deliver(w http.ResponseWriter, r *http.Request, file string) {
+	if err := send(r.Context(), file); err != nil {
+		server.Fail(w, 502, "delivery_failed")
+		return
+	}
+	server.JSON(w, true)
 }
 
 func (a *webApp) deliverFile(w http.ResponseWriter, r *http.Request) {
@@ -385,47 +477,21 @@ func (a *webApp) deliverFile(w http.ResponseWriter, r *http.Request) {
 	if !server.Read(w, r, &v) {
 		return
 	}
-	p := a.snapshot()
-	var reader *weread.Client
-	switch v.Target {
-	case "kindle":
-		if p.Kindle.Validate() != nil || p.SMTP == "" {
-			server.Fail(w, 400, "kindle_settings")
-			return
-		}
-	case "weread":
-		creds, err := config.LoadWeRead()
-		if err != nil || !creds.Valid() {
-			server.Fail(w, 400, "weread_settings")
-			return
-		}
-		reader = p.weReadClient(weread.WithCredentials(creds), weread.WithCredentialsSaver(config.WeReadSaver(creds)))
-	default:
-		server.Fail(w, 400, "invalid_input")
+	send, code := a.snapshot().prepareDelivery(v.Target)
+	if code != "" {
+		server.Fail(w, 400, code)
 		return
 	}
 	file, err := service.ResolveSavedFile(a.root, v.Path)
 	if err != nil {
-		switch {
-		case errors.Is(err, os.ErrInvalid):
-			server.Fail(w, 400, "invalid_input")
-		case errors.Is(err, os.ErrNotExist):
-			server.Fail(w, 404, "not_found")
-		default:
-			server.Fail(w, 500, "save_failed")
-		}
+		savedFileError(w, err)
 		return
 	}
-	if v.Target == "kindle" {
-		err = zlib.SendToKindleContext(r.Context(), file, p.Kindle, p.SMTP)
-	} else {
-		_, err = reader.ImportBook(r.Context(), file, nil)
-	}
-	if err != nil {
-		server.Fail(w, 502, "delivery_failed")
+	if !deliveryFormats[v.Target].Allows(filepath.Ext(file)) {
+		webError(w, service.ErrUnsupportedFormat)
 		return
 	}
-	server.JSON(w, true)
+	send.deliver(w, r, file)
 }
 
 func (a *webApp) deleteFile(w http.ResponseWriter, r *http.Request) {
@@ -434,14 +500,7 @@ func (a *webApp) deleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := service.DeleteSavedFile(a.root, v.Path); err != nil {
-		switch {
-		case errors.Is(err, os.ErrInvalid):
-			server.Fail(w, 400, "invalid_input")
-		case errors.Is(err, os.ErrNotExist):
-			server.Fail(w, 404, "not_found")
-		default:
-			server.Fail(w, 500, "save_failed")
-		}
+		savedFileError(w, err)
 		return
 	}
 	server.JSON(w, true)
@@ -457,24 +516,23 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := a.snapshot()
-	var reader *weread.Client
+	var send webDelivery
+	folder := "."
 	switch v.Target {
-	case "browser", "server":
-	case "kindle":
-		if p.Kindle.Validate() != nil || p.SMTP == "" {
-			server.Fail(w, 400, "kindle_settings")
+	case "browser":
+	case "server":
+		folder = firstNonEmpty(p.Folder, ".")
+		if _, err := service.ValidateServerPath(folder); folder != "." && err != nil {
+			server.Fail(w, 400, "invalid_settings")
 			return
 		}
-	case "weread":
-		creds, err := config.LoadWeRead()
-		if err != nil || !creds.Valid() {
-			server.Fail(w, 400, "weread_settings")
-			return
-		}
-		reader = p.weReadClient(weread.WithCredentials(creds), weread.WithCredentialsSaver(config.WeReadSaver(creds)))
 	default:
-		server.Fail(w, 400, "invalid_input")
-		return
+		var code string
+		send, code = p.prepareDelivery(v.Target)
+		if code != "" {
+			server.Fail(w, 400, code)
+			return
+		}
 	}
 	c, _, err := a.client()
 	if err != nil {
@@ -482,7 +540,7 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.CloseIdleConnections()
-	s, err := service.Open(r.Context(), c, ref, p.Layout)
+	s, err := service.Open(r.Context(), c, ref, deliveryFormats[v.Target])
 	if err != nil {
 		webError(w, err)
 		return
@@ -491,13 +549,26 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 	if v.Target == "browser" {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": s.Filename}))
+		w.Header().Set("X-Zlib-Filename", url.PathEscape(s.Filename))
 		if s.ContentLength > 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(s.ContentLength, 10))
 		}
-		_, _ = io.Copy(w, s.Body)
+		n, err := io.Copy(w, s.Body)
+		if n == 0 {
+			w.Header().Del("Content-Length")
+			w.Header().Del("Content-Disposition")
+			w.Header().Del("X-Zlib-Filename")
+			server.Fail(w, http.StatusBadGateway, "empty_download")
+			return
+		}
+		if err != nil || (s.ContentLength > 0 && n != s.ContentLength) {
+			// Headers are committed. Ending a chunked response normally here
+			// would make the browser save a partial book as a complete file.
+			panic(http.ErrAbortHandler)
+		}
 		return
 	}
-	dir, folder := a.root, firstNonEmpty(p.Folder, ".")
+	dir := a.root
 	if v.Target != "server" {
 		dir, err = os.MkdirTemp(a.root, ".delivery-")
 		if err != nil {
@@ -505,29 +576,23 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer os.Remove(dir)
-		folder = "."
 	}
-	path, err := service.Save(dir, folder, s)
+	path, err := s.Save(dir, folder, p.Layout)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		server.Fail(w, http.StatusBadGateway, "download_incomplete")
+		return
+	}
 	if err != nil {
 		server.Fail(w, 500, "save_failed")
 		return
 	}
 	if v.Target == "server" {
-		server.JSON(w, map[string]string{"path": path})
+		server.JSON(w, map[string]string{"path": path, "filename": s.Filename})
 		return
 	}
 	file := filepath.Join(dir, path)
 	defer os.Remove(file)
-	if v.Target == "kindle" {
-		err = zlib.SendToKindleContext(r.Context(), file, p.Kindle, p.SMTP)
-	} else {
-		_, err = reader.ImportBook(r.Context(), file, nil)
-	}
-	if err != nil {
-		server.Fail(w, 502, "delivery_failed")
-		return
-	}
-	server.JSON(w, true)
+	send.deliver(w, r, file)
 }
 
 type webQR struct {

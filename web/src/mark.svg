@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <g id="logo">
+    <rect width="40" height="40" rx="12" fill="var(--brand, #076c5e)"/>
+    <path fill="var(--highlight, #71e1c7)" d="M8 10h21l-5 5H8zm24 20H11l5-5h16z"/>
+    <path fill="#fff" d="M23 10h9v4L17 30H8v-4z"/>
+  </g>
+</svg>

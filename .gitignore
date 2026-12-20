@@ -61,6 +61,7 @@ site/zh/
 /web/node_modules/
 /web/test-results/
 /web/playwright-report/
+/internal/server/static/embedded/
 /internal/server/static/assets/
 /internal/server/static/index.html
 /data/

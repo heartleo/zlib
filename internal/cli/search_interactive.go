@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -25,6 +26,8 @@ const (
 const searchReducedMotion = false
 
 type searchSelectModel struct {
+	searchCtx       context.Context
+	cancelSearch    context.CancelFunc
 	client          *zlib.Client
 	query           string
 	feedTitle       string
@@ -96,7 +99,10 @@ func newSearchSelectModel(query string, c *zlib.Client, opts *zlib.SearchOptions
 	s.Spinner = spinner.Dot
 	s.Style = lipgloss.NewStyle().Foreground(currentTheme.Accent)
 
+	ctx, cancel := context.WithCancel(context.Background())
 	return searchSelectModel{
+		searchCtx:     ctx,
+		cancelSearch:  cancel,
 		client:        c,
 		query:         query,
 		opts:          opts,
@@ -107,6 +113,20 @@ func newSearchSelectModel(query string, c *zlib.Client, opts *zlib.SearchOptions
 		reducedMotion: searchReducedMotion,
 		fullTitle:     fullTitle,
 	}
+}
+
+func (m searchSelectModel) stopSearch() {
+	if m.state == searchStateLoading && m.feed == nil && m.feedPage == nil && m.cancelSearch != nil {
+		m.cancelSearch()
+	}
+}
+
+func (m *searchSelectModel) resumeSearch() tea.Cmd {
+	if m.state != searchStateLoading || m.searchCtx == nil || m.searchCtx.Err() == nil {
+		return nil
+	}
+	m.searchCtx, m.cancelSearch = context.WithCancel(context.Background())
+	return m.loadPage(m.loadingPage)
 }
 
 func (m searchSelectModel) Init() tea.Cmd {
@@ -136,7 +156,7 @@ func (m searchSelectModel) fetchPage(page int) tea.Cmd {
 			}
 			return searchResultMsg{books: books, page: 1, totalPages: 1}
 		}
-		result, err := m.client.Search(m.query, page, defaultSearchPageSize, m.opts)
+		result, err := m.client.SearchContext(m.searchCtx, m.query, page, defaultSearchPageSize, m.opts)
 		if err != nil {
 			return listLoadError{err, page}
 		}
@@ -342,6 +362,8 @@ func (m searchSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case searchStateLoading:
 			if msg.String() == "q" || msg.String() == "esc" || msg.String() == "ctrl+c" {
+				// The shell can outlive this page and its pending retries.
+				m.stopSearch()
 				m.quitting = true
 				return m, tea.Quit
 			}

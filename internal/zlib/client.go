@@ -46,11 +46,10 @@ const (
 )
 
 func NewClient(opts ...ClientOption) *Client {
-	jar, _ := cookiejar.New(nil)
 	domain := CurrentDefaultDomain()
 	c := &Client{
 		httpClient: &http.Client{
-			Jar:           jar,
+			Jar:           newOriginJar(domain),
 			Timeout:       defaultTimeout,
 			CheckRedirect: checkRedirect,
 		},
@@ -97,6 +96,14 @@ func (c *Client) CloseIdleConnections() {
 func WithDomain(domain string) ClientOption {
 	return func(c *Client) {
 		c.SetDomain(domain)
+	}
+}
+
+// WithSystemProxy ignores ZLIB_PROXY while retaining the default transport's
+// HTTP_PROXY, HTTPS_PROXY and NO_PROXY behavior.
+func WithSystemProxy() ClientOption {
+	return func(c *Client) {
+		c.httpClient.Transport = nil
 	}
 }
 
@@ -151,8 +158,7 @@ func (c *Client) Logout() {
 	c.cookies = make(map[string]string)
 	c.cookiesMu.Unlock()
 	c.loggedIn = false
-	jar, _ := cookiejar.New(nil)
-	c.httpClient.Jar = jar
+	c.httpClient.Jar = newOriginJar(c.domain)
 }
 
 func (c *Client) Domain() string {
@@ -173,19 +179,51 @@ func (c *Client) SetDomain(domain string) {
 		domain = CurrentDefaultDomain()
 	}
 
+	if c.domain == domain {
+		return
+	}
 	c.domain = domain
 
-	if c.httpClient == nil || c.httpClient.Jar == nil {
+	if c.httpClient == nil {
 		return
 	}
 
-	u, err := url.Parse(domain)
-	if err != nil {
-		return
-	}
-
+	// Server-set cookies belong to the previous mirror. Move only the
+	// explicit session when the caller selects a different mirror.
+	jar := newOriginJar(domain)
+	c.httpClient.Jar = jar
 	if cookies := c.cookieSnapshot(); len(cookies) > 0 {
-		c.httpClient.Jar.SetCookies(u, sessionCookies(u, cookies))
+		jar.SetCookies(jar.origin, sessionCookies(jar.origin, cookies))
+	}
+}
+
+// net/http consults the jar after CheckRedirect. Cookie scope ignores ports
+// and can include subdomains, so both reads and writes need an origin check.
+type originJar struct {
+	origin *url.URL
+	jar    *cookiejar.Jar
+}
+
+func newOriginJar(domain string) *originJar {
+	origin, _ := url.Parse(domain)
+	jar, _ := cookiejar.New(nil)
+	return &originJar{origin: origin, jar: jar}
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return a != nil && b != nil && a.Host != "" && a.Scheme == b.Scheme && strings.EqualFold(a.Host, b.Host)
+}
+
+func (j *originJar) Cookies(u *url.URL) []*http.Cookie {
+	if !sameOrigin(j.origin, u) {
+		return nil
+	}
+	return j.jar.Cookies(u)
+}
+
+func (j *originJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
+	if sameOrigin(j.origin, u) {
+		j.jar.SetCookies(u, cookies)
 	}
 }
 
@@ -304,32 +342,19 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return fmt.Errorf("%w: exceeded %d redirects while requesting %s", ErrRedirectLoop, maxRedirects, req.URL)
 	}
-	stripEAPICredentialsOffAllowlist(req)
-	return nil
-}
-
-// stripEAPICredentialsOffAllowlist removes the EAPI credential headers and the
-// manually attached Cookie header when a redirect leaves the allowed
-// Z-Library HTTPS origins.
-//
-// eapiRequest carries remix-userid/remix-userkey as custom headers, and
-// net/http only strips Authorization, Cookie and WWW-Authenticate on a
-// cross-host redirect. Without this, a mirror answering 30x with an
-// attacker-controlled Location would receive the user key verbatim, which is
-// exactly what the ParseAllowedDomain allowlist exists to prevent. net/http
-// also keeps Cookie on a same-host HTTPS-to-HTTP redirect; ParseAllowedDomain
-// rejects plain HTTP, so that hop loses the cookies too instead of sending
-// them in clear text. Downloads legitimately redirect to CDN hosts that are
-// not on the allowlist, so the redirect itself is still followed; only the
-// credentials are dropped.
-func stripEAPICredentialsOffAllowlist(req *http.Request) {
-	if req.URL == nil {
-		return
-	}
-	if _, err := ParseAllowedDomain(req.URL.Scheme + "://" + req.URL.Host); err == nil {
-		return
+	// net/http copies headers from the first request on every hop. Even
+	// another trusted mirror must not receive this mirror's credentials.
+	if len(via) > 0 && !sameOrigin(via[0].URL, req.URL) {
+		// A 307/308 can replay a login form. A 302 can turn it into
+		// a GET and still let a different origin answer the login.
+		if via[0].Method == http.MethodPost || via[0].Body != nil {
+			return errors.New("zlibrary: refusing a cross-origin form redirect")
+		}
+	} else if _, err := ParseAllowedDomain(req.URL.Scheme + "://" + req.URL.Host); err == nil {
+		return nil
 	}
 	req.Header.Del("remix-userid")
 	req.Header.Del("remix-userkey")
 	req.Header.Del("Cookie")
+	return nil
 }

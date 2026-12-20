@@ -13,6 +13,7 @@
 !web/tsconfig.json
 !web/src/
 !web/src/**
+internal/server/static/embedded/
 internal/server/static/assets/
 internal/server/static/index.html
 **/.env*

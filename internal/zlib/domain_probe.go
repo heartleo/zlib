@@ -56,6 +56,8 @@ const eapiDomainsInfoPath = "/eapi/info/domains"
 type DomainProbeOptions struct {
 	// ProxyURL overrides ZLIB_PROXY for this probe when non-empty.
 	ProxyURL string
+	// SystemProxy ignores ZLIB_PROXY when ProxyURL is empty.
+	SystemProxy bool
 	// Path selects an endpoint below each candidate origin. Empty probes root.
 	Path string
 }
@@ -138,8 +140,13 @@ func ProbeDomainWithOptions(ctx context.Context, domain string, opts DomainProbe
 	clientOptions := []ClientOption{WithDomain(domain)}
 	if strings.TrimSpace(opts.ProxyURL) != "" {
 		clientOptions = append(clientOptions, WithProxy(opts.ProxyURL))
+	} else if opts.SystemProxy {
+		clientOptions = append(clientOptions, WithSystemProxy())
 	}
 	client := NewClient(clientOptions...).httpClient
+	if client.Transport != nil {
+		defer client.CloseIdleConnections()
+	}
 	client.Timeout = domainProbeTimeout
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse

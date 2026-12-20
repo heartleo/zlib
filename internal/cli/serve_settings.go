@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -13,58 +14,131 @@ import (
 
 	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/server"
+	"github.com/heartleo/zlib/internal/service"
 	"github.com/heartleo/zlib/internal/zlib"
 )
 
+const defaultPalette = "teal"
+
+func validTheme(value string) bool {
+	return slices.Contains([]string{"light", "dark", "system"}, value)
+}
+
+func validPalette(value string) bool {
+	return slices.Contains([]string{defaultPalette, "indigo", "amber", "rose"}, value)
+}
+
 type webOptions struct {
-	Domain, Folder, Layout, Language, Format, Order, Theme, Locale, View string
-	Retries                                                              int
-	Exact, OPDS                                                          bool
-	User, Origin                                                         string
-	Kindle                                                               zlib.KindleConfig
+	Domain, Folder, Layout, Language, Format, Order string
+	Theme, Palette, Locale, View                    string
+	FromYear, ToYear, PageSize                      int
+	Retries                                         int
+	Exact, OPDS                                     bool
+	User, Origin                                    string
+	Kindle                                          zlib.KindleConfig
 }
 
 type webPreferences struct {
 	webOptions
 	Reader                   server.Password
 	Proxy, WeReadProxy, SMTP string
+	ProxyDisabled            bool `json:",omitempty"`
 }
 
 func (a *webApp) load() error {
-	p := webPreferences{webOptions: webOptions{User: "zlib", Theme: "system", View: "grid", Locale: "auto", Retries: zlib.DefaultDownloadRetries}}
+	p := webPreferences{webOptions: webOptions{User: "zlib", Theme: "system", View: "grid", Locale: "auto", Retries: zlib.DefaultDownloadRetries, PageSize: 24}}
 	p.Domain, _ = zlib.ParseAllowedDomain(os.Getenv(zlib.EnvDomain))
 	p.Format = os.Getenv(searchExtensionsEnv)
 	p.Layout = os.Getenv(nameLayoutEnv)
 	if n, e := strconv.Atoi(os.Getenv(zlib.EnvRetries)); e == nil && n >= 0 {
 		p.Retries = n
 	}
-	if k, e := config.LoadKindleConfig(); e == nil {
+	k, err := config.LoadKindleConfig()
+	if err != nil {
+		k = zlib.KindleConfig{}
+	}
+	a.kindleEnv = loadWebKindleEnv(k)
+	if a.kindleEnv == nil {
 		p.Kindle = k
 	}
-	p.Proxy = os.Getenv(zlib.EnvProxy)
+	a.proxyEnv, err = validateSetting(zlib.EnvProxy, os.Getenv(zlib.EnvProxy))
+	if err != nil {
+		return errors.New("invalid " + zlib.EnvProxy + " URL")
+	}
 	p.WeReadProxy = os.Getenv(wereadProxyEnv)
-	p.SMTP = os.Getenv(kindleSMTPPasswordEnv)
 	if err := config.ReadWeb("preferences", &p); err != nil {
 		return err
+	}
+	// Earlier builds copied the environment password into saved preferences.
+	// Drop that copy on the next write, keeping independent manual settings.
+	if a.kindleEnv != nil && p.SMTP == a.kindleEnv.password {
+		p.SMTP = ""
+	}
+	if !validPalette(p.Palette) {
+		p.Palette = defaultPalette
+	}
+	// Older preferences allowed redundant separators and dot segments. Never
+	// clean away a parent traversal or turn an invalid path into the root.
+	if p.Folder != "" && !slices.Contains(strings.Split(p.Folder, "/"), "..") {
+		clean := path.Clean(p.Folder)
+		if _, err := service.ValidateServerPath(clean); clean == "." || err == nil {
+			p.Folder = clean
+		}
 	}
 	a.prefs = p
 	return nil
 }
 
-func (a *webApp) snapshot() webPreferences { a.mu.RLock(); defer a.mu.RUnlock(); return a.prefs }
+func (a *webApp) snapshot() webPreferences {
+	p, _ := a.snapshotWithProxySource()
+	return p
+}
+
+func (a *webApp) snapshotWithProxySource() (webPreferences, string) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	p := a.prefs
+	if env := a.kindleEnv; env != nil {
+		p.Kindle, p.SMTP = env.config, env.password
+	}
+	// Keep deployment credentials out of saved preferences. Earlier builds
+	// wrote an empty Proxy even when the user never chose a proxy.
+	if p.Proxy != "" {
+		return p, "custom"
+	}
+	if !p.ProxyDisabled && a.proxyEnv != "" {
+		p.Proxy = a.proxyEnv
+		return p, "environment"
+	}
+	return p, "system"
+}
 
 func (a *webApp) settings(w http.ResponseWriter, r *http.Request) {
-	p := a.snapshot()
+	p, proxySource := a.snapshotWithProxySource()
 	s, _ := config.LoadSession()
 	wr, _ := config.LoadWeRead()
+	var kindleEnv map[string]any
+	if a.kindleEnv != nil {
+		kindleEnv = map[string]any{"ready": p.kindleReady(), "security": p.Kindle.Security()}
+	}
 	server.JSON(w, map[string]any{
+		"kindleEnv": kindleEnv,
+		"proxyEnv":  a.proxyEnv != "", "proxySource": proxySource,
 		"options": p.webOptions, "version": zlib.Version,
 		"signedIn": len(s.Cookies) > 0, "weRead": wr.Valid(),
 		"domain": firstNonEmpty(p.Domain, s.Domain), "domains": zlib.KnownDomains(), "root": a.root,
+		"deliveryFormats": deliveryFormats,
 		"configured": map[string]bool{
 			"Proxy": p.Proxy != "", "WeReadProxy": p.WeReadProxy != "",
 			"SMTP": p.SMTP != "", "Reader": p.Reader.Hash != "",
 		},
+	})
+}
+
+func (o webOptions) searchDefaults() (*zlib.SearchOptions, error) {
+	return searchOptions(searchFilterValues{
+		Languages: strings.Split(o.Language, ","), Extensions: strings.Split(o.Format, ","),
+		FromYear: o.FromYear, ToYear: o.ToYear, Exact: o.Exact, Order: o.Order,
 	})
 }
 
@@ -76,17 +150,31 @@ func (p *webPreferences) validate() bool {
 		}
 		*ptr = v
 	}
-	if !slices.Contains([]string{"light", "dark", "system"}, p.Theme) || !slices.Contains([]string{"auto", "en", "zh"}, p.Locale) || !slices.Contains([]string{"grid", "list"}, p.View) {
+	if !validTheme(p.Theme) || !slices.Contains([]string{"auto", "en", "zh"}, p.Locale) || !slices.Contains([]string{"grid", "list"}, p.View) {
+		return false
+	}
+	if p.Palette == "" {
+		p.Palette = defaultPalette
+	}
+	if !validPalette(p.Palette) {
 		return false
 	}
 	if p.Retries < 0 || p.Retries > 10 || len(p.Language) > 256 {
 		return false
 	}
-	if _, err := searchOptions(searchFilterValues{Order: p.Order}); err != nil {
+	if p.PageSize == 0 {
+		p.PageSize = 24
+	}
+	if !slices.Contains([]int{18, 24, 36, 50}, p.PageSize) {
 		return false
 	}
-	if p.Folder != "" && (!filepath.IsLocal(p.Folder) || strings.ContainsAny(p.Folder, "\\:") || strings.Contains(p.Folder, "..")) {
+	if _, err := p.searchDefaults(); err != nil {
 		return false
+	}
+	if p.Folder != "" && p.Folder != "." {
+		if _, err := service.ValidateServerPath(p.Folder); err != nil {
+			return false
+		}
 	}
 	if p.Origin != "" {
 		u, err := url.Parse(p.Origin)
@@ -108,6 +196,7 @@ func (a *webApp) save(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Options                          webOptions
 		Proxy, WeReadProxy, SMTP, Reader *string
+		UseProxyEnv                      bool
 	}
 	if !server.Read(w, r, &in) {
 		return
@@ -115,13 +204,28 @@ func (a *webApp) save(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	p := a.prefs
+	if env := a.kindleEnv; env != nil {
+		if in.SMTP != nil || (in.Options.Kindle != env.config && in.Options.Kindle != (zlib.KindleConfig{})) {
+			server.Fail(w, 400, "kindle_managed")
+			return
+		}
+		// The settings form also submits the read-only values on other tabs.
+		in.Options.Kindle = p.Kindle
+	}
 	if in.SMTP == nil && p.SMTP != "" && (p.Kindle.SMTPHost != in.Options.Kindle.SMTPHost || p.Kindle.From != in.Options.Kindle.From) {
 		server.Fail(w, 400, "smtp_password")
 		return
 	}
 	p.webOptions = in.Options
-	if in.Proxy != nil {
+	if in.UseProxyEnv {
+		if in.Proxy != nil || a.proxyEnv == "" {
+			server.Fail(w, 400, "invalid_settings")
+			return
+		}
+		p.Proxy, p.ProxyDisabled = "", false
+	} else if in.Proxy != nil {
 		p.Proxy = *in.Proxy
+		p.ProxyDisabled = strings.TrimSpace(p.Proxy) == "" && a.proxyEnv != ""
 	}
 	if in.WeReadProxy != nil {
 		p.WeReadProxy = *in.WeReadProxy
@@ -145,6 +249,26 @@ func (a *webApp) save(w http.ResponseWriter, r *http.Request) {
 		server.Fail(w, 400, "invalid_settings")
 		return
 	}
+	a.savePreferencesLocked(w, p)
+}
+
+func (a *webApp) patchTheme(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Theme string }
+	if !server.Read(w, r, &in) {
+		return
+	}
+	if !validTheme(in.Theme) {
+		server.Fail(w, 400, "invalid_settings")
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.prefs
+	p.Theme = in.Theme
+	a.savePreferencesLocked(w, p)
+}
+
+func (a *webApp) savePreferencesLocked(w http.ResponseWriter, p webPreferences) {
 	if config.SaveWeb("preferences", p) != nil {
 		server.Fail(w, 500, "save_failed")
 		return
@@ -161,6 +285,8 @@ func (p webPreferences) newClient(domain string) (*zlib.Client, error) {
 	opts := []zlib.ClientOption{zlib.WithDomain(domain), zlib.WithDownloadRetries(p.Retries)}
 	if p.Proxy != "" {
 		opts = append(opts, zlib.WithProxy(p.Proxy))
+	} else {
+		opts = append(opts, zlib.WithSystemProxy())
 	}
 	c := zlib.NewClient(opts...)
 	if dir, err := config.Dir(); err == nil {
@@ -183,18 +309,12 @@ func (a *webApp) sessionClient() (*zlib.Client, string, error) {
 	return c, s.Cookies["remix_userid"], nil
 }
 
-func probes(ctx context.Context, p webPreferences, domains []string) []zlib.DomainCheck {
-	return zlib.ProbeDomainsWithOptions(ctx, domains, zlib.DomainProbeOptions{ProxyURL: p.Proxy, Path: "/eapi/info/domains"})
+func (p webPreferences) probeOptions() zlib.DomainProbeOptions {
+	return zlib.DomainProbeOptions{ProxyURL: p.Proxy, SystemProxy: p.Proxy == "", Path: "/eapi/info/domains"}
 }
 
-func (a *webApp) doctor(w http.ResponseWriter, r *http.Request) {
-	checks := probes(r.Context(), a.snapshot(), zlib.KnownDomains())
-	for i, v := range checks {
-		origin, _ := usableOrigin(v)
-		checks[i].Detail = ""
-		checks[i].FinalURL = origin
-	}
-	server.JSON(w, checks)
+func probes(ctx context.Context, p webPreferences, domains []string) []zlib.DomainCheck {
+	return zlib.ProbeDomainsWithOptions(ctx, domains, p.probeOptions())
 }
 
 func (a *webApp) login(w http.ResponseWriter, r *http.Request) {
@@ -271,6 +391,8 @@ func (a *webApp) logout(w http.ResponseWriter, r *http.Request) {
 
 func webError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, service.ErrUnsupportedFormat):
+		server.Fail(w, 400, "unsupported_format")
 	case errors.Is(err, errNotLoggedIn), errors.Is(err, zlib.ErrNotLoggedIn), errors.Is(err, zlib.ErrSessionExpired):
 		server.Fail(w, 409, "login_required")
 	case errors.Is(err, context.Canceled):

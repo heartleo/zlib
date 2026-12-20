@@ -18,6 +18,22 @@ Enter the Kindle address, sender address, SMTP host, port and security. You can
 also edit each value with `zlib config kindle` or `/config kindle` in the shell.
 The CLI saves these settings in `~/.config/zlib/kindle.json`.
 
+### Optional EPUB check
+
+Select **Check EPUB content before sending** in Kindle settings to check
+the reading order and text encoding. The setting (`check_content` in
+`kindle.json`) defaults to off. Other formats skip the check.
+
+When enabled, the sender checks the EPUB before connecting to the mail
+server. If a chapter is missing, its UTF-8 is invalid, or the check cannot
+finish, zlib reports the problem and stops without sending. This includes
+chapters that exceed the check size limits. The original file stays unchanged.
+
+Only a successful check advances to **Sending to Kindle**. Scripts receive
+diagnostics on stderr and a nonzero exit status if the check fails.
+
+### SMTP security
+
 SMTP security (`smtp_security`) selects how zlib protects the connection. Use
 the mode and port that your provider documents together.
 
@@ -69,6 +85,7 @@ sender and document checks.
 | SMTP authentication failed | Check the sender account and provider's app-password requirements |
 | `smtp send failed: host:port (smtp_security …): …` | The error names the server, the port and the security mode. When the failure looks like the wrong mode, such as a timeout, `EOF` or a non-TLS reply, the error suggests the other `smtp_security` value. Otherwise, check the host and network access |
 | `server does not offer STARTTLS` | The port does not support STARTTLS, or something on the network removed it. Use the provider's SSL/TLS port with `smtp_security` set to `tls` |
-| Send succeeded but no book arrived | Check the Kindle address, approved sender list and Amazon's response email |
+| Send succeeded but no book arrived | Check the Kindle address, approved sender list and Amazon's response email. A missing chapter in the reading order can cause an E999 rejection. |
+| Text appears garbled | Check whether chapters marked as UTF-8 contain bytes from another encoding. Correct the source and export the EPUB again. |
 
 Use `zlib kindle --help` and `zlib kindle send --help` for command options.

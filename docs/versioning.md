@@ -52,8 +52,13 @@ Some formats are owned by other tools, so the rule does not apply to them.
    `ci-ok` (waiting up to 15 minutes if the run is still going), then runs
    GoReleaser. A tag that fails the gate publishes nothing; delete it, pull
    `main` and tag the tip.
-3. Download one archive and run `zlib version`. It must print
+3. Wait for the release artifacts and checksums to be attested. Download
+   one archive from the draft and run `zlib version`. It must print
    `zlib version vX.Y.Z`.
+4. Review and publish the draft in GitHub. Follow the
+   [container release guide](container-release.md) to check the two Linux
+   architectures, the GHCR digest and the version tag. Only the current
+   stable release can advance `latest`.
 
 Release builds are reproducible: `-trimpath`, and a build date and file time
 taken from the tagged commit, so rebuilding a tag gives byte-identical binaries

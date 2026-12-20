@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -74,6 +75,7 @@ type opdsConfig struct {
 	prefix         string
 	clientFactory  func() (*zlib.Client, error)
 	searchDefaults func() (*zlib.SearchOptions, error)
+	pageSize       int
 	savedBooks     func(string, []zlib.Book, int) []zlib.Book
 	addr           string
 	loopback       bool
@@ -348,7 +350,7 @@ func (s *opdsServer) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := pageParam(r)
-	result, err := c.SearchContext(r.Context(), query, page, opdsPageSize, opts)
+	result, err := c.SearchContext(r.Context(), query, page, cmp.Or(s.cfg.pageSize, opdsPageSize), opts)
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, err)
 		return

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -134,7 +136,7 @@ func (c *Client) searchEAPIContext(ctx context.Context, query string, page, coun
 		}
 	}
 
-	body, err := c.eapiRequest(ctx, http.MethodPost, eapiSearchPath, values)
+	body, err := c.searchRequest(ctx, values)
 	if err != nil {
 		return SearchResult{}, err
 	}
@@ -172,6 +174,30 @@ func (c *Client) searchEAPIContext(ctx context.Context, query string, page, coun
 		Page:       current,
 		TotalPages: result.Pagination.TotalPages,
 	}, nil
+}
+
+// Catalog search is a read-only POST. Retry after eapiRequest has
+// distinguished plain gateway failures from challenges and EAPI errors.
+func (c *Client) searchRequest(ctx context.Context, values url.Values) ([]byte, error) {
+	delays := [...]time.Duration{300 * time.Millisecond, 800 * time.Millisecond}
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		body, err := c.eapiRequest(ctx, http.MethodPost, eapiSearchPath, values)
+		status, ok := err.(*HTTPStatusError)
+		if !ok || !isRetryableStatus(status.StatusCode) {
+			return body, err
+		}
+		if attempt == len(delays) {
+			return nil, &SearchGatewayError{Attempts: attempt + 1, Last: status}
+		}
+		// Spread retries from concurrent searches across a ±20% window.
+		base := delays[attempt]
+		if err := sleepContext(ctx, base*4/5+rand.N(base*2/5)); err != nil {
+			return nil, err
+		}
+	}
 }
 
 func (c *Client) eapiPost(path string, values url.Values) ([]byte, error) {

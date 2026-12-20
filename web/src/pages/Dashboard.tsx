@@ -1,362 +1,271 @@
-import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import {
-  ArrowRight,
-  BookOpen,
-  Compass,
-  FolderOpen,
-  Gauge,
-  LayoutGrid,
-  List,
-  Search,
-  Sparkles,
-} from "lucide-react";
-import {
-  api,
-  client,
-  handle,
-  isBookFavorited,
-  msg,
-  pushRecentSearch,
-  readRecentSearches,
-  toast,
-  ui,
-  useAPI,
-  useFavoriteIDs,
-  useT,
-  type Book,
-  type Feed,
-  type Profile,
-  type Settings,
-} from "../api";
-import { formatBadgeClass, QUICK_FORMATS } from "../lib/catalog";
+import { useBookSelection } from "../lib/useBookSelection";
+import { useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { CountingNumber } from "@animate-ui/react/primitives/texts/counting-number";
+import { Download, Heart, RefreshCw } from "lucide-react";
+import { api, msg, useT, type Book, type Feed, type Settings } from "../api";
+import { BookCover } from "../components/BookCover";
 import { BookCard } from "../components/BookCard";
 import { BookDetailModal } from "../components/BookDetailModal";
 import { Button } from "../components/ui/button";
+import { Skeleton } from "../components/ui/skeleton";
 
-function greetingKey(): ["morning" | "afternoon" | "evening", string, string] {
-  const h = new Date().getHours();
-  if (h < 12) return ["morning", "Good morning", "早上好"];
-  if (h < 18) return ["afternoon", "Good afternoon", "下午好"];
-  return ["evening", "Good evening", "晚上好"];
+function useCollection(feed: "history" | "favorites") {
+  const path = "books/" + feed;
+  // Share invalidation with the book feeds, but keep paginated data separate.
+  const query = useInfiniteQuery({
+    queryKey: [path, "dashboard"],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => api<Feed>(path + "?page=" + pageParam),
+    getNextPageParam: (last, pages) =>
+      pages.length < last.total_pages ? pages.length + 1 : undefined,
+  });
+  const pages = query.data?.pages || [];
+  const books = [
+    ...new Map(pages.flatMap((p) => p.books).map((b) => [b.id, b])).values(),
+  ];
+  const partial = pages.some((p) => p.partial);
+  return {
+    query,
+    books,
+    partial,
+    complete: query.isSuccess && !partial && !query.hasNextPage,
+  };
 }
 
-function ShelfRow({
-  feed,
-  title,
-  view,
-  s,
-  onOpen,
+function Formats({ books }: { books: Book[] }) {
+  const t = useT();
+  const counts = new Map<string, number>();
+  for (const b of books) {
+    const format = b.extension?.trim().toUpperCase() || t("Unknown", "未知");
+    counts.set(format, (counts.get(format) || 0) + 1);
+  }
+  const rows = [...counts].sort((a, b) => b[1] - a[1]);
+  if (rows.length > 5)
+    rows.push([
+      t("Other", "其他"),
+      rows.splice(4).reduce((sum, [, count]) => sum + count, 0),
+    ]);
+  return (
+    <ul
+      className="format-stats"
+      aria-label={t("Books by format", "按格式统计")}
+    >
+      {rows.map(([name, n]) => (
+        <li key={name}>
+          <span>{name}</span>
+          <div className="stat-track" aria-hidden="true">
+            <div style={{ width: (n / books.length) * 100 + "%" }} />
+          </div>
+          <span>{n}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Summary({
+  collection,
+  downloads = false,
 }: {
-  feed: "popular" | "recommended";
-  title: string;
-  view: string;
-  s: Settings;
-  onOpen: (b: Book) => void;
+  collection: ReturnType<typeof useCollection>;
+  downloads?: boolean;
 }) {
   const t = useT();
-  const query = useAPI<Feed>("books/" + feed + "?page=1");
-  const favIDs = useFavoriteIDs(s.signedIn);
-  const data = query.data;
-
-  async function toggleFav(book: Book, add: boolean) {
-    try {
-      await api("favorite/" + encodeURIComponent(book.id), { add });
-      toast(
-        add
-          ? t("Saved to favorites on this server", "已收藏到此服务器")
-          : t("Removed from favorites", "已取消收藏"),
-      );
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["favorites/ids"] }),
-        client.invalidateQueries({
-          predicate: (q) => String(q.queryKey[0]).startsWith("books/favorites"),
-        }),
-      ]);
-    } catch (e) {
-      handle(e);
-    }
-  }
-
+  const { books, query, partial } = collection;
+  const Icon = downloads ? Download : Heart;
+  const pages = query.data?.pages;
   return (
-    <section className="collection">
-      <div className="section-head">
-        <h2>{title}</h2>
-        <Link className="more" to={"/" + feed}>
-          {t("See all", "查看全部")}
-          <ArrowRight size={15} aria-hidden="true" />
-        </Link>
-      </div>
-      {query.isLoading ? (
-        <div className="books">
-          {Array.from({ length: 6 }, (_, i) => (
-            <div className="cover animate-pulse" key={i} />
-          ))}
-        </div>
-      ) : query.error ? (
-        <div className="empty">
-          <p>{msg(query.error.message)}</p>
-          <Button variant="outline" onClick={() => query.refetch()}>
-            {t("Retry", "重试")}
-          </Button>
-        </div>
-      ) : !data?.books.length ? (
-        <div className="empty">
-          <BookOpen aria-hidden="true" />
-          <p>{t("No books found", "暂无图书")}</p>
-        </div>
-      ) : (
-        <div className={"books " + view + " preview"}>
-          {data.books.slice(0, 6).map((b, i) => (
-            <BookCard
-              key={b.id + i}
-              book={b}
-              view={view}
-              favorited={isBookFavorited(b.id, favIDs.data, false)}
-              onOpen={onOpen}
-              onToggleFavorite={toggleFav}
+    <section
+      className="panel stat-summary"
+      data-stat={downloads ? "downloads" : "favorites"}
+    >
+      <h2>
+        <Icon size={18} aria-hidden="true" />
+        {downloads ? t("Downloads", "下载") : t("Favorites", "收藏")}
+      </h2>
+      {query.isPending && <Skeleton className="h-28 w-full" />}
+      {pages && (
+        <>
+          <div className="stat-covers" aria-hidden="true">
+            {books
+              .slice(0, 3)
+              .reverse()
+              .map((book) => (
+                <BookCover key={book.id} book={book} showBadge={false} />
+              ))}
+          </div>
+          <div className="stat-total">
+            <CountingNumber
+              number={books.length}
+              transition={{ type: "tween", duration: 0.38, ease: "easeOut" }}
             />
-          ))}
-        </div>
+            {t(books.length === 1 ? "book" : "books", "本")}
+          </div>
+          {books.length ? (
+            <Formats books={books} />
+          ) : (
+            <p>
+              {downloads
+                ? t("No downloads recorded.", "暂无下载记录。")
+                : t(
+                    "Use the heart on a book to save it here.",
+                    "点按图书上的爱心即可收藏。",
+                  )}
+            </p>
+          )}
+          {partial && (
+            <p role="status">
+              {t(
+                "Z-Library is unavailable. Only local favorites are included.",
+                "暂时无法连接 Z-Library，仅统计保存在此服务器上的收藏。",
+              )}
+            </p>
+          )}
+          {query.hasNextPage && (
+            <p>
+              {t(
+                `Based on ${pages.length} of ${pages.at(-1)!.total_pages} pages`,
+                `仅统计已载入的 ${pages.length} / ${pages.at(-1)!.total_pages} 页`,
+              )}
+            </p>
+          )}
+        </>
+      )}
+      {query.error && <p role="alert">{msg(query.error.message)}</p>}
+      {(query.hasNextPage || query.error || partial) && (
+        <Button
+          variant="outline"
+          disabled={query.isFetching}
+          onClick={() =>
+            query.hasNextPage && !query.isRefetchError && !partial
+              ? query.fetchNextPage()
+              : query.refetch()
+          }
+        >
+          {query.error || partial
+            ? t("Retry", "重试")
+            : downloads
+              ? t("Load more downloads", "加载更多下载记录")
+              : t("Load more favorites", "加载更多收藏")}
+        </Button>
       )}
     </section>
   );
 }
 
-export function Dashboard({
-  s,
-  profile,
-}: {
-  s: Settings;
-  profile?: Profile;
-}) {
+export default function Dashboard({ s }: { s: Settings }) {
   const t = useT();
-  const nav = useNavigate();
-  const view = ui((st) => st.view);
-  const [selected, setSelected] = useState<Book>();
-  const [q, setQ] = useState("");
-  const recent = readRecentSearches().slice(0, 4);
-  const [, greetEn, greetZh] = greetingKey();
-
-  const remaining = profile?.daily_remaining ?? 0;
-  const allowed = Math.max(1, profile?.daily_allowed ?? 10);
-  const pct = profile?.quota_known
-    ? Math.min(100, Math.max(0, Math.round((remaining / allowed) * 100)))
-    : 0;
-  const kindleReady = Boolean(s.options.Kindle.to && s.configured.SMTP);
-
-  function submitSearch(e: FormEvent) {
-    e.preventDefault();
-    const clean = q.trim();
-    if (!clean) {
-      nav("/search");
-      return;
-    }
-    pushRecentSearch(clean);
-    nav("/search?q=" + encodeURIComponent(clean));
-  }
-
+  const history = useCollection("history");
+  const favorites = useCollection("favorites");
+  const [selected, setSelected] = useBookSelection();
+  const busy = history.query.isFetching || favorites.query.isFetching;
+  const downloaded = new Set(history.books.map((b) => b.id));
+  const pending = favorites.books.filter((b) => !downloaded.has(b.id));
+  const total = favorites.books.length;
+  const matched = total - pending.length;
+  const [showDownloaded, setShowDownloaded] = useState(false);
+  const downloadedOnly = !pending.length || (showDownloaded && matched > 0);
+  const comparisonBooks = downloadedOnly
+    ? favorites.books.filter((b) => downloaded.has(b.id))
+    : pending;
   return (
     <>
       <div className="page-head">
-        <div className="page-title">
-          <div className="page-icon">
-            <Compass size={19} aria-hidden="true" />
-          </div>
-          <div>
-            <h1>
-              {t(greetEn, greetZh)}
-              {profile?.name ? (
-                <>
-                  {", "}
-                  <span className="text-[var(--accent-text)]">
-                    {profile.name}
-                  </span>
-                </>
-              ) : null}
-            </h1>
-            <div className="page-sub">
-              {s.domain
-                ? t(`Connected to ${s.domain}`, `当前镜像：${s.domain}`)
-                : t("Discover your Z-Library collection", "探索你的数字书库")}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => ui.setState({ paletteOpen: true })}
-          >
-            <Search size={14} aria-hidden="true" />
-            {t("Quick Jump", "快速跳转")}
-            <span className="toolbar-kbd" translate="no">
-              ⌘K
-            </span>
-          </Button>
-          <div className="switch">
-            {(["grid", "list"] as const).map((id, i) => (
-              <Button
-                key={id}
-                aria-label={id}
-                size="sm"
-                variant="ghost"
-                aria-pressed={view === id}
-                onClick={() => ui.setState({ view: id })}
-              >
-                {i ? (
-                  <List size={16} aria-hidden="true" />
-                ) : (
-                  <LayoutGrid size={16} aria-hidden="true" />
-                )}
-              </Button>
-            ))}
-          </div>
-        </div>
+        <h1>{t("Dashboard", "仪表盘")}</h1>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => {
+            history.query.refetch();
+            favorites.query.refetch();
+          }}
+        >
+          <RefreshCw
+            size={15}
+            aria-hidden="true"
+            className={busy ? "animate-spin" : ""}
+          />
+          {t("Refresh", "刷新")}
+        </Button>
       </div>
-
-      {/* BookOrbit Bento Overview */}
-      <div className="bento-grid">
-        <div className="glass-card bento-card">
-          <div className="bento-label">
-            <span>
-              <Search size={13} aria-hidden="true" />
-              {t("Search Library", "搜索书库")}
-            </span>
-            <Link className="more text-xs" to="/search">
-              {t("Advanced filters", "高级筛选")}
-              <ArrowRight size={13} aria-hidden="true" />
-            </Link>
-          </div>
-          <form className="quick-search-form" onSubmit={submitSearch}>
-            <input
-              type="text"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={t("Title, author, or ISBN…", "输入书名、作者或 ISBN…")}
-              aria-label={t("Quick search query", "快速搜索关键词")}
-            />
-            <Button type="submit">{t("Search", "搜索")}</Button>
-          </form>
-          <div className="chip-row">
-            {QUICK_FORMATS.slice(0, 4).map((fmt) => (
-              <Link
-                key={fmt}
-                to={`/search?format=${fmt}&custom=1`}
-                className="pill-link"
-                translate="no"
-              >
-                <span className={`fmt-pill ${formatBadgeClass(fmt)}`}>
-                  {fmt.toUpperCase()}
-                </span>
-              </Link>
-            ))}
-            {recent.map((term) => (
-              <Link
-                key={term}
-                to={"/search?q=" + encodeURIComponent(term)}
-                className="pill-link"
-              >
-                {term}
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        <div className="glass-card bento-card">
-          <div className="bento-label">
-            <span>
-              <Gauge size={13} aria-hidden="true" />
-              {t("Daily Quota", "今日额度")}
-            </span>
-            <Link className="more text-xs" to="/settings/account">
-              {t("Account", "账号")}
-            </Link>
-          </div>
-          {profile?.quota_known ? (
-            <>
-              <div className="quota-hero">
-                <strong className="tabular">{remaining}</strong>
-                <span className="text-xs text-[var(--muted)] tabular">
-                  {t(
-                    `of ${profile.daily_allowed} downloads left today`,
-                    `今日剩余 / 共 ${profile.daily_allowed} 次`,
-                  )}
-                </span>
-              </div>
-              <div className="quota-bar" aria-hidden="true">
-                <span style={{ width: `${pct}%` }} />
-              </div>
-              <small className="truncate">
-                {profile.email || profile.name || "Z-Library"}
-              </small>
-            </>
-          ) : (
-            <p className="text-xs">
+      <div className="library-stats tabular">
+        <Summary collection={history} downloads />
+        <Summary collection={favorites} />
+      </div>
+      {history.complete && favorites.complete && total > 0 && (
+        <section className="stat-shelf">
+          <div className="section-head">
+            <h2>
+              {!pending.length
+                ? t("All favorites appear in downloads", "全部收藏均有下载记录")
+                : t("Favorites and downloads", "收藏与下载")}
+            </h2>
+            <span className="tabular">
               {t(
-                "Quota metrics appear once your Z-Library profile responds.",
-                "连接账号后显示今日下载额度。",
+                `${matched} of ${total} downloaded`,
+                `有下载记录 ${matched} / ${total} 本`,
               )}
-            </p>
-          )}
-        </div>
-
-        <div className="glass-card bento-card">
-          <div className="bento-label">
-            <span>
-              <Sparkles size={13} aria-hidden="true" />
-              {t("Reading & Delivery", "阅读与发送")}
             </span>
-            <Link className="more text-xs" to="/files">
-              <FolderOpen size={13} aria-hidden="true" />
-              {t("Files", "文件")}
-            </Link>
           </div>
-          <div className="hub-list">
-            <Link className="hub-row" to="/settings/opds">
-              <span>OPDS 1.2</span>
-              <span className={`status-dot ${s.options.OPDS ? "ok" : ""}`}>
-                {s.options.OPDS ? t("Enabled", "已启用") : t("Off", "未启用")}
-              </span>
-            </Link>
-            <Link className="hub-row" to="/settings/kindle">
-              <span>Kindle SMTP</span>
-              <span className={`status-dot ${kindleReady ? "ok" : ""}`}>
-                {kindleReady ? t("Ready", "就绪") : t("Setup", "未配置")}
-              </span>
-            </Link>
-            <Link className="hub-row" to="/settings/weread">
-              <span>{t("WeRead", "微信读书")}</span>
-              <span className={`status-dot ${s.weRead ? "ok" : ""}`}>
-                {s.weRead ? t("Connected", "已授权") : t("Connect", "未授权")}
-              </span>
-            </Link>
+          <div className="stat-track comparison-progress" aria-hidden="true">
+            <div style={{ width: (matched / total) * 100 + "%" }} />
           </div>
-        </div>
-      </div>
-
-      <ShelfRow
-        feed="popular"
-        title={t("Popular now", "热门图书")}
-        view={view}
-        s={s}
-        onOpen={setSelected}
-      />
-      <ShelfRow
-        feed="recommended"
-        title={t("Picked for you", "为你推荐")}
-        view={view}
-        s={s}
-        onOpen={setSelected}
-      />
-
+          {pending.length > 0 && matched > 0 ? (
+            <div
+              className="comparison-filter"
+              role="group"
+              aria-label={t(
+                "Filter favorites by download status",
+                "按下载状态筛选收藏",
+              )}
+            >
+              <button
+                type="button"
+                aria-pressed={!downloadedOnly}
+                onClick={() => setShowDownloaded(false)}
+              >
+                {t("Not downloaded", "无下载记录")}{" "}
+                <span aria-hidden="true">{pending.length}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={downloadedOnly}
+                onClick={() => setShowDownloaded(true)}
+              >
+                {t("Downloaded", "有下载记录")}{" "}
+                <span aria-hidden="true">{matched}</span>
+              </button>
+            </div>
+          ) : (
+            !matched && (
+              <p className="comparison-explainer">
+                {t(
+                  "None of your favorites appear in your current download history.",
+                  "当前下载历史中暂时没有这些收藏。",
+                )}
+              </p>
+            )
+          )}
+          {comparisonBooks.length > 0 && (
+            <div className="books">
+              {comparisonBooks.map((book) => (
+                <BookCard
+                  key={book.id}
+                  book={book}
+                  view="grid"
+                  onOpen={setSelected}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       {selected && (
         <BookDetailModal
-          book={selected}
           s={s}
-          saved={false}
+          book={selected}
+          saved
           close={() => setSelected(undefined)}
         />
       )}

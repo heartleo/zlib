@@ -17,6 +17,7 @@ var (
 	ErrPhraseMinWords = errors.New("zlibrary: phrase search requires at least 2 words")
 	ErrUnsupported    = errors.New("zlibrary: feature unavailable in EAPI")
 	ErrDownloadFailed = errors.New("zlibrary: download failed")
+	ErrKindleContent  = errors.New("EPUB content check failed. Email not sent.")
 	// ErrSMTPSend wraps every failure to deliver a Send-to-Kindle email after
 	// the message was built, so the CLI can show the SMTP cause verbatim.
 	ErrSMTPSend = errors.New("zlibrary: smtp send failed")
@@ -58,3 +59,16 @@ type HTTPStatusError struct {
 func (e *HTTPStatusError) Error() string {
 	return fmt.Sprintf("zlibrary: unexpected HTTP status %d at %s", e.StatusCode, e.URL)
 }
+
+// SearchGatewayError retains the last HTTP status for callers without
+// printing a potentially sensitive redirected URL in the retry advice.
+type SearchGatewayError struct {
+	Attempts int
+	Last     *HTTPStatusError
+}
+
+func (e *SearchGatewayError) Error() string {
+	return fmt.Sprintf("Search failed after %d attempts (HTTP %d). Retry this search later.", e.Attempts, e.Last.StatusCode)
+}
+
+func (e *SearchGatewayError) Unwrap() error { return e.Last }

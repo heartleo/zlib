@@ -4,6 +4,7 @@ package service
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -146,22 +147,15 @@ type ServerFile struct {
 // ValidateServerPath ensures a caller-supplied relative path stays inside the
 // download root and never addresses dotfiles or temporary delivery directories.
 func ValidateServerPath(rel string) (string, error) {
-	if rel == "" || strings.ContainsAny(rel, "\\:\x00") || strings.HasPrefix(rel, "/") {
+	if !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:\x00") || !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return "", os.ErrInvalid
 	}
 	for seg := range strings.SplitSeq(rel, "/") {
-		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, ".") {
+		if strings.HasPrefix(seg, ".") {
 			return "", os.ErrInvalid
 		}
 	}
-	clean := path.Clean(rel)
-	if clean == "." || clean == "" || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "..") {
-		return "", os.ErrInvalid
-	}
-	if !filepath.IsLocal(filepath.FromSlash(clean)) {
-		return "", os.ErrInvalid
-	}
-	return clean, nil
+	return rel, nil
 }
 
 func ListFiles(root string) ([]ServerFile, error) {
@@ -178,7 +172,7 @@ func ListFiles(root string) ([]ServerFile, error) {
 		if p == "." {
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") {
+		if _, err := ValidateServerPath(p); err != nil {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -202,9 +196,6 @@ func ListFiles(root string) ([]ServerFile, error) {
 			Size:      info.Size(),
 			ModTime:   info.ModTime().UTC(),
 		})
-		if len(files) >= 500 {
-			return fs.SkipAll
-		}
 		return nil
 	})
 	if err != nil {
@@ -300,10 +291,33 @@ func ResolveSavedFile(root, rel string) (string, error) {
 	return realFile, nil
 }
 
-func Open(ctx context.Context, c *zlib.Client, ref, layout string) (*zlib.DownloadStream, error) {
+var ErrUnsupportedFormat = errors.New("unsupported delivery format")
+
+// DeliveryFormats holds lowercase extensions without dots. A nil list leaves
+// browser downloads and server saves unrestricted.
+type DeliveryFormats []string
+
+func (formats DeliveryFormats) Allows(ext string) bool {
+	if formats == nil || ext == "" {
+		return true
+	}
+	return slices.Contains(formats, strings.TrimPrefix(strings.ToLower(ext), "."))
+}
+
+type BookDownload struct {
+	*zlib.DownloadStream
+	title   string
+	authors []string
+}
+
+func Open(ctx context.Context, c *zlib.Client, ref string, formats DeliveryFormats) (*BookDownload, error) {
 	b, err := c.FetchBookContext(ctx, ref)
 	if err != nil {
 		return nil, err
+	}
+	// The detail request is free, but resolving the file URL costs quota.
+	if !formats.Allows(strings.TrimSpace(b.Extension)) {
+		return nil, ErrUnsupportedFormat
 	}
 	if b.DownloadURL == "" {
 		return nil, errors.New("no download")
@@ -312,18 +326,38 @@ func Open(ctx context.Context, c *zlib.Client, ref, layout string) (*zlib.Downlo
 	if err != nil {
 		return nil, err
 	}
+	if !formats.Allows(filepath.Ext(stream.Filename)) {
+		_ = stream.Body.Close()
+		return nil, ErrUnsupportedFormat
+	}
+	return &BookDownload{DownloadStream: stream, title: b.Name, authors: b.Authors}, nil
+}
+
+// Only server copies and temporary deliveries use the configured layout.
+// Preserve the CLI filename on the stream for browser downloads and reuse.
+func (d *BookDownload) Save(root, folder, layout string) (string, error) {
+	stream := *d.DownloadStream
 	if layout != "" {
-		name := metasource.FileNameWith(metasource.NameLayout(layout), b.Name, b.Authors, filepath.Ext(stream.Filename))
+		name := metasource.FileNameWith(metasource.NameLayout(layout), d.title, d.authors, filepath.Ext(stream.Filename))
 		if name != "" && filepath.IsLocal(name) && filepath.Base(name) == name {
 			stream.Filename = name
 		}
 	}
-	return stream, nil
+	// A title such as ".NET Guide" is valid, but a saved copy must be visible.
+	if strings.HasPrefix(stream.Filename, ".") && stream.Filename != "." && stream.Filename != ".." {
+		stream.Filename = "_" + stream.Filename
+	}
+	return Save(root, folder, &stream)
 }
 
-// Save never follows a caller-supplied absolute path or overwrites a file.
+// Save publishes a completed download using a hard link in the same directory.
+// Unlike Rename this never replaces another download, even on concurrent saves.
+// Filesystems without hard links fail closed.
 func Save(root, folder string, s *zlib.DownloadStream) (string, error) {
-	if !filepath.IsLocal(folder) || !filepath.IsLocal(s.Filename) || filepath.Base(s.Filename) != s.Filename || strings.ContainsAny(s.Filename, "/\\:") {
+	if _, err := ValidateServerPath(folder); folder != "." && err != nil {
+		return "", err
+	}
+	if _, err := ValidateServerPath(s.Filename); err != nil || strings.Contains(s.Filename, "/") {
 		return "", os.ErrInvalid
 	}
 	dir, err := os.OpenRoot(root)
@@ -331,8 +365,25 @@ func Save(root, folder string, s *zlib.DownloadStream) (string, error) {
 		return "", err
 	}
 	defer dir.Close()
-	if err = dir.MkdirAll(folder, 0700); err != nil {
+	if err = dir.MkdirAll(filepath.FromSlash(folder), 0700); err != nil {
 		return "", err
+	}
+	tmp := filepath.Join(folder, ".download-"+rand.Text())
+	file, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Remove(tmp)
+	n, copyErr := io.Copy(file, s.Body)
+	closeErr := file.Close()
+	if copyErr != nil {
+		return "", copyErr
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	if n == 0 || (s.ContentLength > 0 && n != s.ContentLength) {
+		return "", io.ErrUnexpectedEOF
 	}
 	ext := filepath.Ext(s.Filename)
 	for i := 0; i < 100; i++ {
@@ -340,27 +391,15 @@ func Save(root, folder string, s *zlib.DownloadStream) (string, error) {
 		if i > 0 {
 			name = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), i, ext)
 		}
-		path := filepath.Join(folder, name)
-		file, err := dir.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		dest := path.Join(folder, name)
+		err := dir.Link(tmp, filepath.FromSlash(dest))
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
 		if err != nil {
 			return "", err
 		}
-		n, err := io.Copy(file, s.Body)
-		closeErr := file.Close()
-		if err == nil {
-			err = closeErr
-		}
-		if err == nil && s.ContentLength > 0 && n != s.ContentLength {
-			err = io.ErrUnexpectedEOF
-		}
-		if err != nil {
-			_ = dir.Remove(path)
-			return "", err
-		}
-		return path, nil
+		return dest, nil
 	}
 	return "", os.ErrExist
 }

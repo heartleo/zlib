@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { CollectionError } from "../components/CollectionError";
+import { useBookSelection } from "../lib/useBookSelection";
+import { Illustration } from "@/components/Illustration";
+import { BooksSkeleton } from "../components/BooksSkeleton";
+import { ViewSwitch } from "../components/ViewSwitch";
+import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
-  Activity,
-  ArrowUpDown,
-  BookOpen,
   ChevronLeft,
   ChevronRight,
   Clock,
-  LayoutGrid,
-  List,
   RotateCcw,
   Save,
   Search,
@@ -20,22 +20,18 @@ import {
   client,
   handle,
   isBookFavorited,
-  msg,
   pushRecentSearch,
   clearRecentSearches,
   readRecentSearches,
-  refresh,
   toast,
   ui,
   useAPI,
   useFavoriteIDs,
   useT,
-  type Book,
   type Feed,
   type Settings,
 } from "../api";
 import {
-  formatBadgeClass,
   languageLabel,
   PAGE_SIZES,
   parseCsvList,
@@ -43,6 +39,7 @@ import {
   SEARCH_FORMATS,
   SEARCH_LANGUAGES,
   SEARCH_SORTS,
+  searchParams,
   sortLabel,
   toggleListValue,
   validateYearRange,
@@ -51,73 +48,68 @@ import { BookCard } from "../components/BookCard";
 import { BookDetailModal } from "../components/BookDetailModal";
 import { Button } from "../components/ui/button";
 
-export function SearchPage({ s }: { s: Settings }) {
+function pageSize(params: URLSearchParams) {
+  const count = Number(params.get("count"));
+  return PAGE_SIZES.find((size) => size === count) ?? 24;
+}
+
+function searchRequest(params: URLSearchParams) {
+  const request = new URLSearchParams({
+    q: (params.get("q") || "").trim(),
+    count: String(pageSize(params)),
+    format: parseCsvList(params.get("format") || "").join(","),
+    language: parseCsvList(params.get("language") || "").join(","),
+    exact: String(params.get("exact") === "true"),
+    order: params.get("order") || "",
+  });
+  for (const key of ["from", "to"]) {
+    const year = params.get(key);
+    if (year) request.set(key, year);
+  }
+  return request.toString();
+}
+
+export default function SearchPage({ s }: { s: Settings }) {
   const t = useT();
   const view = ui((st) => st.view);
+  const writing = ui((st) => st.writingPreferences);
   const [sp, setSp] = useSearchParams();
-  const [selected, setSelected] = useState<Book>();
-  const [showFilters, setShowFilters] = useState(false);
+  const [selected, setSelected] = useBookSelection();
+  const [yearError, setYearError] = useState("");
+  const showFilters = sp.has("advanced");
+  function setShowFilters(show: boolean) {
+    const next = new URLSearchParams(sp);
+    if (show) next.set("advanced", "1");
+    else next.delete("advanced");
+    setSp(next, { replace: true });
+  }
+  useEffect(() => {
+    if (yearError) document.getElementById("from-year")?.focus();
+  }, [yearError, showFilters]);
   const [recent, setRecent] = useState<string[]>(() => readRecentSearches());
 
-  const custom = sp.has("custom") || sp.has("format") || sp.has("language") || sp.has("order") || sp.has("exact") || sp.has("from") || sp.has("to");
+  // Only the applied URL drives results. Opening the panel does not start a new search.
+  const applied = searchParams(sp.toString(), s.options);
+  const apiParams = searchRequest(applied);
   const q = (sp.get("q") || "").trim();
-  const formats = parseCsvList(
-    sp.has("format")
-      ? sp.get("format") || ""
-      : custom
-        ? ""
-        : s.options.Format || "",
-  );
-  const languages = parseCsvList(
-    sp.has("language")
-      ? sp.get("language") || ""
-      : custom
-        ? ""
-        : s.options.Language || "",
-  );
-  const order = sp.has("order")
-    ? sp.get("order") || ""
-    : custom
-      ? ""
-      : s.options.Order || "";
-  const exact = sp.has("exact")
-    ? sp.get("exact") === "true"
-    : custom
-      ? false
-      : Boolean(s.options.Exact);
-  const fromYear = sp.get("from") || "";
-  const toYear = sp.get("to") || "";
   const page = Math.max(1, Number(sp.get("page") || "1") || 1);
-  const countNum = Number(sp.get("count") || "24");
-  const count = PAGE_SIZES.includes(countNum as (typeof PAGE_SIZES)[number])
-    ? countNum
-    : 24;
-
-  const [draftQ, setDraftQ] = useState(q);
-  const [draftFrom, setDraftFrom] = useState(fromYear);
-  const [draftTo, setDraftTo] = useState(toYear);
-  const [draftExact, setDraftExact] = useState(exact);
-  const [yearError, setYearError] = useState("");
+  const [draft, setDraft] = useState<URLSearchParams>();
+  const filters = draft ?? applied;
+  const pending = draft && searchRequest(draft) !== apiParams;
+  const draftQ = filters.get("q") || "";
+  const formats = parseCsvList(filters.get("format") || "");
+  const languages = parseCsvList(filters.get("language") || "");
+  const order = filters.get("order") || "";
+  const exact = filters.get("exact") === "true";
+  const fromYear = filters.get("from") || "";
+  const toYear = filters.get("to") || "";
+  const count = pageSize(filters);
   const [jumpInput, setJumpInput] = useState(String(page));
-  const latestSearchRef = useRef(sp.toString());
 
   useEffect(() => {
-    latestSearchRef.current = sp.toString();
-  }, [sp]);
-
-  useEffect(() => {
-    setDraftQ(q);
-  }, [q]);
-
-  useEffect(() => {
-    setDraftFrom(fromYear);
-    setDraftTo(toYear);
+    setDraft(undefined);
     setYearError("");
-  }, [fromYear, toYear]);
-
-  useEffect(() => {
-    setDraftExact(exact);
-  }, [exact]);
+  }, [apiParams]);
 
   useEffect(() => {
     setJumpInput(String(page));
@@ -129,103 +121,110 @@ export function SearchPage({ s }: { s: Settings }) {
     }
   }, [q]);
 
-  function updateSearch(patch: Record<string, string | null>, resetPage = true) {
-    const next = new URLSearchParams(latestSearchRef.current);
-    const prevCustom =
-      next.has("custom") ||
-      next.has("format") ||
-      next.has("language") ||
-      next.has("order") ||
-      next.has("exact") ||
-      next.has("from") ||
-      next.has("to");
+  function goToPage(number: number) {
+    const next = new URLSearchParams(applied);
     next.set("custom", "1");
-    if (!next.has("format") && !prevCustom && s.options.Format) {
-      next.set("format", s.options.Format);
-    }
-    if (!next.has("language") && !prevCustom && s.options.Language) {
-      next.set("language", s.options.Language);
-    }
-    if (!next.has("order") && !prevCustom && s.options.Order) {
-      next.set("order", s.options.Order);
-    }
-    if (!next.has("exact") && !prevCustom && s.options.Exact) {
-      next.set("exact", "true");
-    }
-    for (const [k, v] of Object.entries(patch)) {
-      if (!v) next.delete(k);
-      else next.set(k, v);
-    }
-    if (resetPage) next.delete("page");
-    latestSearchRef.current = next.toString();
+    next.set("page", String(number));
     setSp(next);
   }
 
-  function submitQuery(e: FormEvent) {
-    e.preventDefault();
-    const err = validateYearRange(draftFrom, draftTo, t);
+  function apply(next: URLSearchParams, expand = false) {
+    const err = validateYearRange(
+      next.get("from") || "",
+      next.get("to") || "",
+      t,
+    );
     if (err) {
+      setDraft(next);
       setYearError(err);
       setShowFilters(true);
       return;
     }
-    setYearError("");
-    updateSearch({
-      q: draftQ.trim() || null,
-      from: draftFrom.trim() || null,
-      to: draftTo.trim() || null,
-      exact: draftExact ? "true" : null,
-    });
-  }
-
-  function resetAllFilters() {
-    const next = new URLSearchParams();
+    const term = next.get("q")?.trim();
+    if (term) next.set("q", term);
+    else next.delete("q");
+    if (expand) next.set("advanced", "1");
+    else next.delete("advanced");
     next.set("custom", "1");
-    if (q) next.set("q", q);
-    setDraftFrom("");
-    setDraftTo("");
+    next.delete("page");
+    setDraft(undefined);
     setYearError("");
     setSp(next);
   }
 
+  function updateSearch(
+    patch: Record<string, string | null>,
+    submit = !showFilters,
+  ) {
+    const next = new URLSearchParams(filters);
+    for (const [k, v] of Object.entries(patch)) {
+      if (!v) next.delete(k);
+      else next.set(k, v);
+    }
+    if ("from" in patch || "to" in patch) setYearError("");
+    if (submit) apply(next);
+    else setDraft(next);
+  }
+
+  function submitQuery(e: FormEvent) {
+    e.preventDefault();
+    apply(new URLSearchParams(filters), !draftQ.trim());
+  }
+
+  function resetAllFilters() {
+    updateSearch({
+      format: null,
+      language: null,
+      order: null,
+      exact: null,
+      from: null,
+      to: null,
+      count: null,
+    });
+  }
+
   async function saveDefaults() {
+    if (ui.getState().writingPreferences) return;
+    const err = validateYearRange(fromYear, toYear, t);
+    setYearError(err);
+    if (err) return;
+    ui.setState({ writingPreferences: true });
     try {
+      // Pin the current results before new defaults can change an inherited search.
+      if (!sp.has("custom")) {
+        const next = new URLSearchParams(applied);
+        next.set("custom", "1");
+        setSp(next, { replace: true });
+      }
       await api(
         "settings",
         {
           Options: {
-            ...s.options,
+            ...(client.getQueryData<Settings>(["settings"]) ?? s).options,
             Format: formats.join(","),
             Language: languages.join(","),
             Order: order,
             Exact: exact,
+            FromYear: Number(fromYear),
+            ToYear: Number(toYear),
+            PageSize: count,
           },
         },
         "PUT",
       );
-      await refresh();
+      await client.invalidateQueries({ queryKey: ["settings"] });
       toast(t("Search defaults saved", "已保存默认搜索筛选"));
     } catch (e) {
       handle(e);
+    } finally {
+      ui.setState({ writingPreferences: false });
     }
   }
 
-  const apiParams = useMemo(() => {
-    const p = new URLSearchParams({
-      q,
-      page: String(page),
-      count: String(count),
-      format: formats.join(","),
-      language: languages.join(","),
-      exact: String(exact),
-      order,
-    });
-    if (fromYear) p.set("from", fromYear);
-    if (toYear) p.set("to", toYear);
-    return p.toString();
-  }, [q, page, count, formats, languages, exact, order, fromYear, toYear]);
-
-  const query = useAPI<Feed>("books/search?" + apiParams, q.length > 0);
+  const query = useAPI<Feed>(
+    `books/search?${apiParams}&page=${page}`,
+    q.length > 0,
+  );
   const favIDs = useFavoriteIDs(s.signedIn);
   const data = query.data;
 
@@ -236,6 +235,11 @@ export function SearchPage({ s }: { s: Settings }) {
     function onKey(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (
+        e.defaultPrevented ||
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
         tag === "INPUT" ||
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
@@ -245,35 +249,15 @@ export function SearchPage({ s }: { s: Settings }) {
       }
       if (e.key === "ArrowLeft" && page > 1) {
         e.preventDefault();
-        updateSearch({ page: String(page - 1) }, false);
+        goToPage(page - 1);
       } else if (e.key === "ArrowRight" && page < totalPages) {
         e.preventDefault();
-        updateSearch({ page: String(page + 1) }, false);
+        goToPage(page + 1);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [q, data, page]);
-
-  async function toggleFav(book: Book, add: boolean) {
-    try {
-      await api("favorite/" + encodeURIComponent(book.id), { add });
-      toast(
-        add
-          ? t("Saved to favorites on this server", "已收藏到此服务器")
-          : t("Removed from favorites", "已取消收藏"),
-      );
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["favorites/ids"] }),
-        client.invalidateQueries({
-          predicate: (qItem) =>
-            String(qItem.queryKey[0]).startsWith("books/favorites"),
-        }),
-      ]);
-    } catch (e) {
-      handle(e);
-    }
-  }
+  }, [q, data, page, sp]);
 
   const activeFilterCount =
     formats.length +
@@ -314,6 +298,7 @@ export function SearchPage({ s }: { s: Settings }) {
     });
   }
   for (const fmt of formats) {
+    if (!showFilters) continue;
     chips.push({
       key: "fmt-" + fmt,
       label: fmt.toUpperCase(),
@@ -349,56 +334,40 @@ export function SearchPage({ s }: { s: Settings }) {
     <>
       <div className="page-head">
         <div className="page-title">
-          <div className="page-icon">
-            <Search size={19} aria-hidden="true" />
-          </div>
           <div>
             <h1>
-              {q ? t("Search results", "搜索结果") : t("Search books", "搜索图书")}
+              {q
+                ? t("Search results", "搜索结果")
+                : t("Search books", "搜索图书")}
             </h1>
-            <div className="page-sub tabular">
-              {q && data
-                ? t(
-                    `“${q}” · Page ${page} of ${data.total_pages || 1} · ${data.books.length} books`,
-                    `“${q}” · 第 ${page} / ${data.total_pages || 1} 页 · 当前 ${data.books.length} 本`,
-                  )
-                : t(
-                    "Filter by format, language, year range, exact phrase, and sort order",
-                    "支持格式、语言、年份区间、精确短语和排序组合筛选",
+            {q && data && (
+              <div role="status" className="page-sub tabular wrap-anywhere">
+                {pending &&
+                  t(
+                    `Showing “${q}” · Changes pending · `,
+                    `当前结果为“${q}” · 更改尚未应用 · `,
                   )}
-            </div>
+                {t(
+                  `Page ${page} of ${data.total_pages || 1} · ${data.books.length} ${data.books.length === 1 ? "book" : "books"}`,
+                  `第 ${page} / ${data.total_pages || 1} 页 · 当前 ${data.books.length} 本`,
+                )}
+              </div>
+            )}
           </div>
         </div>
-
-        <div className="switch">
-          {(["grid", "list"] as const).map((id, i) => (
-            <Button
-              key={id}
-              aria-label={id}
-              size="sm"
-              variant="ghost"
-              aria-pressed={view === id}
-              onClick={() => ui.setState({ view: id })}
-            >
-              {i ? (
-                <List size={16} aria-hidden="true" />
-              ) : (
-                <LayoutGrid size={16} aria-hidden="true" />
-              )}
-            </Button>
-          ))}
-        </div>
+        {q && <ViewSwitch />}
       </div>
 
-      {/* BookOrbit Unified Search & Filter Toolbar */}
-      <form className="filter-toolbar" onSubmit={submitQuery}>
+      <form className="filter-toolbar search-filters" onSubmit={submitQuery}>
         <div className="filter-toolbar-row">
           <div className="filter-search-box">
             <Search size={15} aria-hidden="true" />
             <input
               type="text"
+              name="q"
+              autoComplete="off"
               value={draftQ}
-              onChange={(e) => setDraftQ(e.target.value)}
+              onChange={(e) => updateSearch({ q: e.target.value }, false)}
               placeholder={t(
                 "Search title, author, or ISBN…",
                 "搜索书名、作者或 ISBN…",
@@ -410,41 +379,37 @@ export function SearchPage({ s }: { s: Settings }) {
                 type="button"
                 className="clear-input-btn"
                 aria-label={t("Clear query", "清空关键词")}
-                onClick={() => {
-                  setDraftQ("");
-                  if (q) updateSearch({ q: null });
-                }}
+                onClick={() => updateSearch({ q: null })}
               >
                 <X size={14} aria-hidden="true" />
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <ArrowUpDown
-              size={14}
-              className="text-[var(--muted)]"
-              aria-hidden="true"
-            />
-            <select
-              aria-label={t("Sort order", "排序方式")}
-              className="!w-auto min-w-[148px]"
-              value={order}
-              onChange={(e) => updateSearch({ order: e.target.value || null })}
-            >
-              {SEARCH_SORTS.map(([val, en, cn]) => (
-                <option key={val} value={val}>
-                  {t(en, cn)}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            name="order"
+            aria-label={t("Sort order", "排序方式")}
+            className="sort-order"
+            value={order}
+            onChange={(e) => updateSearch({ order: e.target.value || null })}
+          >
+            {SEARCH_SORTS.map(([val, en, cn]) => (
+              <option key={val} value={val}>
+                {t(en, cn)}
+              </option>
+            ))}
+          </select>
 
           <Button
             type="button"
             variant={showFilters ? "subtle" : "outline"}
-            onClick={() => setShowFilters((v) => !v)}
+            onClick={() => setShowFilters(!showFilters)}
             aria-expanded={showFilters}
+            aria-label={t("Filters", "筛选器")}
+            aria-description={t(
+              `${activeFilterCount} selected filters`,
+              `已选择 ${activeFilterCount} 项筛选`,
+            )}
           >
             <SlidersHorizontal size={15} aria-hidden="true" />
             {t("Filters", "筛选器")}
@@ -460,7 +425,11 @@ export function SearchPage({ s }: { s: Settings }) {
 
         {/* Quick Format Bar */}
         {!showFilters && (
-          <div className="format-pills-scroll">
+          <div
+            className="quick-formats"
+            role="group"
+            aria-label={t("Format", "格式")}
+          >
             <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-soft)]">
               {t("Format", "格式")}
             </span>
@@ -472,7 +441,7 @@ export function SearchPage({ s }: { s: Settings }) {
             >
               {t("All", "全部")}
             </button>
-            {QUICK_FORMATS.map((fmt) => {
+            {[...new Set([...QUICK_FORMATS, ...formats])].map((fmt) => {
               const active = formats.includes(fmt);
               return (
                 <button
@@ -487,16 +456,13 @@ export function SearchPage({ s }: { s: Settings }) {
                     })
                   }
                 >
-                  <span className={`fmt-pill ${formatBadgeClass(fmt)}`}>
-                    {fmt.toUpperCase()}
-                  </span>
+                  {fmt.toUpperCase()}
                 </button>
               );
             })}
           </div>
         )}
 
-        {/* Expandable Advanced Filter Drawer (100% TUI SearchForm parity) */}
         {showFilters && (
           <div className="adv-filters-panel">
             <div className="adv-filter-section">
@@ -515,13 +481,12 @@ export function SearchPage({ s }: { s: Settings }) {
                       aria-pressed={active}
                       onClick={() =>
                         updateSearch({
-                          format: toggleListValue(formats, fmt).join(",") || null,
+                          format:
+                            toggleListValue(formats, fmt).join(",") || null,
                         })
                       }
                     >
-                      <span className={`fmt-pill ${formatBadgeClass(fmt)}`}>
-                        {fmt.toUpperCase()}
-                      </span>
+                      {fmt.toUpperCase()}
                     </button>
                   );
                 })}
@@ -565,58 +530,55 @@ export function SearchPage({ s }: { s: Settings }) {
                 <div className="adv-filter-label">
                   {t("Publication year", "出版年份区间")}
                 </div>
-                <div className="year-inputs">
+                <div className="year-inputs" data-invalid={!!yearError}>
                   <input
+                    id="from-year"
+                    name="from"
+                    autoComplete="off"
+                    aria-invalid={!!yearError}
+                    aria-describedby={yearError ? "range-error" : undefined}
                     aria-label={t("From year", "起始年份")}
                     type="number"
                     min={1000}
                     max={9999}
                     placeholder={t("From…", "起始年份…")}
-                    value={draftFrom}
-                    onChange={(e) => {
-                      setDraftFrom(e.target.value);
-                      setYearError("");
-                    }}
+                    value={fromYear}
+                    onChange={(e) => updateSearch({ from: e.target.value })}
                   />
                   <span className="text-[var(--muted)]">–</span>
                   <input
+                    name="to"
+                    autoComplete="off"
+                    aria-invalid={!!yearError}
+                    aria-describedby={yearError ? "range-error" : undefined}
                     aria-label={t("To year", "结束年份")}
                     type="number"
                     min={1000}
                     max={9999}
                     placeholder={t("To…", "结束年份…")}
-                    value={draftTo}
-                    onChange={(e) => {
-                      setDraftTo(e.target.value);
-                      setYearError("");
-                    }}
+                    value={toYear}
+                    onChange={(e) => updateSearch({ to: e.target.value })}
                   />
                   <button
                     type="button"
                     className="pill-btn"
-                    onClick={() => {
-                      setDraftFrom("2020");
-                      setDraftTo("");
-                      setYearError("");
-                      updateSearch({ from: "2020", to: null });
-                    }}
+                    onClick={() => updateSearch({ from: "2020", to: null })}
                   >
                     2020+
                   </button>
                   <button
                     type="button"
                     className="pill-btn"
-                    onClick={() => {
-                      setDraftFrom("2010");
-                      setDraftTo("2019");
-                      setYearError("");
-                      updateSearch({ from: "2010", to: "2019" });
-                    }}
+                    onClick={() => updateSearch({ from: "2010", to: "2019" })}
                   >
                     2010–2019
                   </button>
                 </div>
-                {yearError && <p role="alert">{yearError}</p>}
+                {yearError && (
+                  <p id="range-error" role="alert">
+                    {yearError}
+                  </p>
+                )}
               </div>
 
               <div className="adv-filter-section">
@@ -627,14 +589,12 @@ export function SearchPage({ s }: { s: Settings }) {
                   <label className="check">
                     <input
                       type="checkbox"
-                      checked={draftExact}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setDraftExact(checked);
+                      checked={exact}
+                      onChange={(e) =>
                         updateSearch({
-                          exact: checked ? "true" : null,
-                        });
-                      }}
+                          exact: e.target.checked ? "true" : null,
+                        })
+                      }
                     />
                     {t("Exact phrase match", "精确短语匹配")}
                   </label>
@@ -678,6 +638,7 @@ export function SearchPage({ s }: { s: Settings }) {
                 variant="ghost"
                 size="sm"
                 onClick={saveDefaults}
+                disabled={writing}
               >
                 <Save size={13} aria-hidden="true" />
                 {t("Save as default", "设为默认筛选")}
@@ -714,23 +675,26 @@ export function SearchPage({ s }: { s: Settings }) {
 
       {/* Results / Empty / Launchpad */}
       {!q ? (
-        <div className="glass-card flex flex-col gap-5 p-6">
-          <div>
-            <h2>{t("Start a search", "开始搜索")}</h2>
-            <p className="mt-1 text-sm">
-              {t(
-                "Enter a title, author, or ISBN above, or pick a recent search.",
-                "在上方输入书名、作者或 ISBN，或点击最近搜索记录。",
-              )}
-            </p>
-          </div>
+        <div className="search-start flex flex-col gap-5">
+          <Illustration name="reader" />
+          {!recent.length && (
+            <div>
+              <h2>{t("Looking for a specific edition?", "想找特定版本？")}</h2>
+              <p className="mt-2 text-sm">
+                {t(
+                  "Search by ISBN, or open Filters to choose a language and publication years.",
+                  "输入 ISBN 搜索，或打开筛选器指定语言和出版年份。",
+                )}
+              </p>
+            </div>
+          )}
           {recent.length > 0 && (
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <span className="adv-filter-label flex items-center gap-1.5">
-                  <Clock size={12} aria-hidden="true" />
+                <h2 className="flex items-center gap-2">
+                  <Clock size={18} aria-hidden="true" />
                   {t("Recent searches", "最近搜索")}
-                </span>
+                </h2>
                 <Button
                   type="button"
                   variant="ghost"
@@ -746,10 +710,7 @@ export function SearchPage({ s }: { s: Settings }) {
                     key={term}
                     type="button"
                     className="pill-btn"
-                    onClick={() => {
-                      setDraftQ(term);
-                      updateSearch({ q: term });
-                    }}
+                    onClick={() => updateSearch({ q: term }, true)}
                   >
                     <Search size={12} aria-hidden="true" />
                     {term}
@@ -760,36 +721,14 @@ export function SearchPage({ s }: { s: Settings }) {
           )}
         </div>
       ) : query.isLoading ? (
-        <div className="books">
-          {Array.from({ length: 12 }, (_, i) => (
-            <div className="cover animate-pulse" key={i} />
-          ))}
-        </div>
+        <BooksSkeleton view={view} />
       ) : query.error ? (
-        <div className="empty">
-          <p>{msg(query.error.message)}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => query.refetch()}>
-              {t("Retry", "重试")}
-            </Button>
-            <Button asChild variant="subtle">
-              <Link to="/doctor">
-                <Activity size={14} aria-hidden="true" />
-                {t("Check mirrors", "检测镜像")}
-              </Link>
-            </Button>
-          </div>
-        </div>
+        <CollectionError error={query.error} retry={() => query.refetch()} />
       ) : !data?.books.length ? (
         <div className="empty">
-          <BookOpen aria-hidden="true" />
-          <p>
-            {t(
-              `No books found for “${q}”.`,
-              `未找到与“${q}”匹配的图书。`,
-            )}
-          </p>
-          {chips.length > 0 && (
+          <Illustration name="searching" />
+          <p>{t(`No books found for “${q}”.`, `未找到与“${q}”匹配的图书。`)}</p>
+          {(chips.length > 0 || formats.length > 0) && (
             <Button variant="outline" onClick={resetAllFilters}>
               <RotateCcw size={14} aria-hidden="true" />
               {t("Loosen filters", "放宽筛选条件")}
@@ -806,7 +745,6 @@ export function SearchPage({ s }: { s: Settings }) {
                 view={view}
                 favorited={isBookFavorited(b.id, favIDs.data, false)}
                 onOpen={setSelected}
-                onToggleFavorite={toggleFav}
               />
             ))}
           </div>
@@ -818,10 +756,10 @@ export function SearchPage({ s }: { s: Settings }) {
                 variant="outline"
                 size="sm"
                 disabled={page <= 1}
-                onClick={() => updateSearch({ page: String(page - 1) }, false)}
+                onClick={() => goToPage(page - 1)}
               >
                 <ChevronLeft size={16} aria-hidden="true" />
-                {t("Prev", "上一页")}
+                {t("Previous", "上一页")}
               </Button>
 
               <span className="tabular text-sm text-[var(--muted)]">
@@ -836,7 +774,7 @@ export function SearchPage({ s }: { s: Settings }) {
                 variant="outline"
                 size="sm"
                 disabled={page >= (data.total_pages || 1)}
-                onClick={() => updateSearch({ page: String(page + 1) }, false)}
+                onClick={() => goToPage(page + 1)}
               >
                 {t("Next", "下一页")}
                 <ChevronRight size={16} aria-hidden="true" />
@@ -851,7 +789,7 @@ export function SearchPage({ s }: { s: Settings }) {
                       data.total_pages || 1,
                       Math.max(1, Number(jumpInput) || 1),
                     );
-                    updateSearch({ page: String(n) }, false);
+                    goToPage(n);
                   }}
                 >
                   <input

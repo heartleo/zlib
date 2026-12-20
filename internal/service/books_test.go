@@ -1,6 +1,8 @@
 package service
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -9,6 +11,87 @@ import (
 
 	"github.com/heartleo/zlib/internal/zlib"
 )
+
+func TestSavePublishesOnlyCompleteFiles(t *testing.T) {
+	root := t.TempDir()
+	r, w := io.Pipe()
+	defer w.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Save(root, ".", &zlib.DownloadStream{Filename: "book.pdf", Body: r, ContentLength: 4})
+		r.CloseWithError(err)
+		done <- err
+	}()
+	if _, err := io.WriteString(w, "bo"); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := ListFiles(root); err != nil || len(files) != 0 {
+		t.Errorf("incomplete file listed: %+v, %v", files, err)
+	}
+	if f, _, err := OpenSavedFile(root, "book.pdf"); err == nil {
+		_ = f.Close()
+		t.Error("incomplete file readable")
+	}
+	if err := DeleteSavedFile(root, "book.pdf"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("deleting unpublished file: %v", err)
+	}
+	// Another request may finish first and claim the original name.
+	other := &zlib.DownloadStream{Filename: "book.pdf", Body: io.NopCloser(strings.NewReader("other"))}
+	if name, err := Save(root, ".", other); err != nil || name != "book.pdf" {
+		t.Fatalf("concurrent save: %q, %v", name, err)
+	}
+	if _, err := io.WriteString(w, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"book.pdf": "other", "book (1).pdf": "book"} {
+		if b, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(b) != want {
+			t.Fatalf("%s: %q, %v, want %q", name, b, err, want)
+		}
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 2 {
+		t.Fatalf("unexpected temporary files: %v, %v", entries, err)
+	}
+}
+
+func TestSaveRequiresVisiblePath(t *testing.T) {
+	root := t.TempDir()
+	for _, tt := range []struct{ folder, name string }{
+		{".books", "book.pdf"}, {"a/.books", "book.pdf"}, {"a/../b", "book.pdf"}, {".", ".hidden.pdf"},
+	} {
+		_, err := Save(root, tt.folder, &zlib.DownloadStream{Filename: tt.name, Body: io.NopCloser(strings.NewReader("book"))})
+		if !errors.Is(err, os.ErrInvalid) {
+			t.Errorf("Save(%q, %q) = %v, want invalid path", tt.folder, tt.name, err)
+		}
+	}
+}
+
+func TestListFilesIncludesEntireLibrary(t *testing.T) {
+	root := t.TempDir()
+	for i := range 501 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("%03d.pdf", i)), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := ListFiles(root)
+	if err != nil || len(files) != 501 {
+		t.Fatalf("listed %d of 501 files, err=%v", len(files), err)
+	}
+}
+
+func TestSaveRejectsEmptyStream(t *testing.T) {
+	root := t.TempDir()
+	stream := &zlib.DownloadStream{Filename: "empty.epub", Body: io.NopCloser(strings.NewReader("")), ContentLength: -1}
+	if _, err := Save(root, ".", stream); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("an empty book must fail with an incomplete transfer error, got %v", err)
+	}
+	if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+		t.Errorf("empty book left a file behind: %v, %v", files, err)
+	}
+}
 
 func TestSave(t *testing.T) {
 	root := t.TempDir()
@@ -20,8 +103,8 @@ func TestSave(t *testing.T) {
 	if save("../escape", "book.txt", 4) == nil || save(".", "../book.txt", 4) == nil || save(".", "short.txt", 8) == nil {
 		t.Fatal("unsafe or incomplete download accepted")
 	}
-	if _, err := os.Stat(filepath.Join(root, "short.txt")); !os.IsNotExist(err) {
-		t.Fatal("partial retained")
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("failed save left files: %v, %v", entries, err)
 	}
 	if err := os.Symlink(outside, filepath.Join(root, "link")); err == nil && save("link", "book.txt", 4) == nil {
 		t.Fatal("followed escaping link")

@@ -1,160 +1,123 @@
-import { Heart, Trash2, Download } from "lucide-react";
+import { useId } from "react";
+import { FavoriteButton } from "./FavoriteButton";
+import { Trash2 } from "lucide-react";
 import type { Book } from "../api";
 import { useT } from "../api";
 import { formatBadgeClass } from "../lib/catalog";
 import { BookCover } from "./BookCover";
 import { Button } from "./ui/button";
 
+export function displayBook(book: Book, untitled: string) {
+  const authors = book.authors?.map((a) => a?.trim()).filter(Boolean);
+  const year = book.year?.trim();
+  return {
+    ...book,
+    name: book.name?.trim() || untitled,
+    authors: [...new Set(authors)],
+    year: year === "0" ? undefined : year,
+  };
+}
+
 export function BookCard({
   book,
   view,
   favorited,
   onOpen,
-  onToggleFavorite,
   onDeleteHistory,
 }: {
   book: Book;
   view: string;
-  favorited: boolean;
+  favorited?: boolean;
   onOpen: (b: Book) => void;
-  onToggleFavorite?: (b: Book, add: boolean) => void;
   onDeleteHistory?: (b: Book) => void;
 }) {
   const t = useT();
+  const titleId = useId();
+  const display = displayBook(book, t("Untitled", "无标题"));
+  const authors = display.authors.join(", ") || t("Unknown author", "未知作者");
   const ext = book.extension?.trim().toUpperCase();
-  const metaParts = [ext, book.year, book.size].filter(Boolean);
+  const meta = [ext, display.year, book.size].filter(Boolean).join(" · ");
+  const list = view === "list";
+  const deleteLabel = t("Delete history entry", "删除下载记录");
 
-  if (view === "list") {
-    return (
-      <article className="book-card">
-        <button
+  const actions = (
+    <>
+      {favorited !== undefined && (
+        <FavoriteButton
+          id={book.id}
+          saved={favorited}
+          titleId={titleId}
+          placement={list ? "list" : "grid"}
+        />
+      )}
+      {onDeleteHistory && (
+        <Button
           type="button"
-          className="book-open-btn"
-          onClick={() => onOpen(book)}
+          variant="ghost"
+          size="icon"
+          className={list ? undefined : "book-del-btn"}
+          title={deleteLabel}
+          aria-label={deleteLabel}
+          aria-describedby={titleId}
+          aria-haspopup="dialog"
+          onClick={() => onDeleteHistory(display)}
         >
-          <BookCover book={book} showBadge={false} />
-          <div className="caption">
-            <strong>{book.name}</strong>
-            <span>{book.authors?.join(", ") || t("Unknown author", "未知作者")}</span>
-            <div className="list-row-meta">
-              {ext && (
-                <span
-                  translate="no"
-                  className={`fmt-pill ${formatBadgeClass(ext)}`}
-                >
-                  {ext}
-                </span>
-              )}
-              {book.year && (
-                <small className="tabular">{book.year}</small>
-              )}
-              {book.size && (
-                <small className="tabular">{book.size}</small>
-              )}
-              {book.language && <small>{book.language}</small>}
-              {book.date && (
-                <small className="tabular">{book.date}</small>
-              )}
-            </div>
-          </div>
-        </button>
-        <div className="list-row-actions">
-          {onToggleFavorite && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={
-                favorited
-                  ? t("Remove favorite", "取消收藏")
-                  : t("Add favorite", "添加收藏")
-              }
-              aria-pressed={favorited}
-              onClick={() => onToggleFavorite(book, !favorited)}
-            >
-              <Heart
-                size={16}
-                aria-hidden="true"
-                className={favorited ? "text-rose-500" : undefined}
-                fill={favorited ? "currentColor" : "none"}
-              />
-            </Button>
-          )}
-          {onDeleteHistory && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t("Delete history entry", "删除下载记录")}
-              onClick={() => onDeleteHistory(book)}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpen(book)}
-          >
-            <Download size={14} aria-hidden="true" />
-            {t("Details", "详情")}
-          </Button>
-        </div>
-      </article>
-    );
-  }
+          <Trash2 size={16} aria-hidden="true" />
+        </Button>
+      )}
+    </>
+  );
 
   return (
-    <article className="book-card">
-      {onDeleteHistory && (
-        <button
-          type="button"
-          className="book-del-btn"
-          aria-label={t("Delete history entry", "删除下载记录")}
-          onClick={() => onDeleteHistory(book)}
-        >
-          <Trash2 size={14} aria-hidden="true" />
-        </button>
-      )}
-      {onToggleFavorite && (
-        <button
-          type="button"
-          className="book-fav-btn"
-          aria-label={
-            favorited
-              ? t("Remove favorite", "取消收藏")
-              : t("Add favorite", "添加收藏")
-          }
-          aria-pressed={favorited}
-          onClick={() => onToggleFavorite(book, !favorited)}
-        >
-          <Heart
-            size={15}
-            aria-hidden="true"
-            fill={favorited ? "currentColor" : "none"}
-          />
-        </button>
-      )}
+    <article className="book-card" aria-labelledby={titleId}>
       <button
         type="button"
         className="book-open-btn"
+        aria-haspopup="dialog"
         onClick={() => onOpen(book)}
       >
-        <BookCover book={book} />
+        <BookCover book={display} showBadge={false} />
         <div className="caption">
-          <strong title={book.name}>{book.name}</strong>
-          <span>{book.authors?.join(", ") || "\u00a0"}</span>
-          <small className="tabular">
-            {metaParts.length > 0 ? metaParts.join(" · ") : "\u00a0"}
-          </small>
-          {book.date && (
-            <small className="tabular text-[var(--accent-text)]">
-              {book.date}
-            </small>
+          <strong id={titleId} title={display.name}>
+            {display.name}
+          </strong>
+          <span title={authors}>{authors}</span>
+          {list ? (
+            (meta || book.language || book.date) && (
+              <div className="list-row-meta">
+                {ext && (
+                  <span
+                    translate="no"
+                    className={`fmt-pill ${formatBadgeClass(ext)}`}
+                  >
+                    {ext}
+                  </span>
+                )}
+                {display.year && (
+                  <small className="tabular">{display.year}</small>
+                )}
+                {book.size && <small className="tabular">{book.size}</small>}
+                {book.language && <small>{book.language}</small>}
+                {book.date && <small className="tabular">{book.date}</small>}
+              </div>
+            )
+          ) : (
+            <>
+              {meta && <small className="tabular">{meta}</small>}
+              {book.date && (
+                <small className="tabular text-[var(--accent-text)]">
+                  {book.date}
+                </small>
+              )}
+            </>
           )}
         </div>
       </button>
+      {list && (favorited !== undefined || onDeleteHistory) ? (
+        <div className="list-row-actions">{actions}</div>
+      ) : (
+        actions
+      )}
     </article>
   );
 }

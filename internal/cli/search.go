@@ -67,7 +67,7 @@ var searchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		result, err := c.Search(query, page, count, opts)
+		result, err := c.SearchContext(cmd.Context(), query, page, count, opts)
 		if err != nil {
 			return err
 		}

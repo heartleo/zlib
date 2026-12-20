@@ -16,10 +16,12 @@ import (
 //go:embed static
 var assets embed.FS
 
-func HasUI() bool {
-	_, err := fs.Stat(assets, "static/index.html")
-	return err == nil
-}
+// A source-only build includes just the placeholder. Startup and the SPA
+// fallback must agree on whether there is an index to serve.
+var ui, _ = fs.Sub(assets, "static/embedded")
+var uiIndex, _ = fs.ReadFile(ui, "index.html")
+
+func HasUI() bool { return len(uiIndex) > 0 }
 
 func JSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -110,20 +112,38 @@ func New(out io.Writer, api http.Handler, get func() Catalog) (http.Handler, err
 	mux.HandleFunc("POST /api/v1/session", a.login)
 	mux.Handle("POST /api/v1/session/{action}", a.protect(http.HandlerFunc(a.manage)))
 	mux.Handle("/api/v1/", a.protect(http.StripPrefix("/api/v1", api)))
-	ui, _ := fs.Sub(assets, "static")
-	mux.Handle("GET /assets/", http.FileServerFS(ui))
-	index, _ := fs.ReadFile(ui, "index.html")
+	apiNotFound := func(w http.ResponseWriter, _ *http.Request) { Fail(w, http.StatusNotFound, "not_found") }
+	mux.HandleFunc("/api", apiNotFound)
+	mux.HandleFunc("/api/", apiNotFound)
+	// Only cache fingerprinted assets. The license file keeps a stable name.
+	mux.HandleFunc("GET /assets/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := "assets/" + r.PathValue("name")
+		if !fs.ValidPath(name) || strings.Count(name, "/") != 1 {
+			http.NotFound(w, r)
+			return
+		}
+		info, err := fs.Stat(ui, name)
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		if name != "assets/licenses.txt" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFileFS(w, r, ui, name)
+	})
+	mux.Handle("GET /assets/", http.NotFoundHandler())
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			http.NotFound(w, r)
 			return
 		}
-		if len(index) == 0 {
+		if !HasUI() {
 			http.Error(w, "Web UI is missing. Build web before compiling zlib.", 503)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(index)
+		_, _ = w.Write(uiIndex)
 	})
 	safe := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

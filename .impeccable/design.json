@@ -1,0 +1,361 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T16:17:11.803Z",
+  "title": "zlib Web UI",
+  "extensions": {
+    "colorMeta": {
+      "teal": {
+        "role": "primary",
+        "displayName": "Teal",
+        "canonical": "#076c5e",
+        "tonalRamp": [
+          "oklch(15% 0.0283 179.5)",
+          "oklch(26% 0.0491 179.5)",
+          "oklch(38% 0.0718 179.5)",
+          "oklch(49% 0.0850 179.5)",
+          "oklch(61% 0.0850 179.5)",
+          "oklch(73% 0.0637 179.5)",
+          "oklch(84% 0.0378 179.5)",
+          "oklch(95% 0.0118 179.5)"
+        ]
+      },
+      "indigo": {
+        "role": "primary",
+        "displayName": "Indigo",
+        "canonical": "#5148bc",
+        "tonalRamp": [
+          "oklch(15% 0.0586 281.0)",
+          "oklch(26% 0.1016 281.0)",
+          "oklch(38% 0.1485 281.0)",
+          "oklch(49% 0.1758 281.0)",
+          "oklch(61% 0.1758 281.0)",
+          "oklch(73% 0.1319 281.0)",
+          "oklch(84% 0.0781 281.0)",
+          "oklch(95% 0.0244 281.0)"
+        ]
+      },
+      "amber": {
+        "role": "primary",
+        "displayName": "Amber",
+        "canonical": "#944509",
+        "tonalRamp": [
+          "oklch(15% 0.0413 49.8)",
+          "oklch(26% 0.0716 49.8)",
+          "oklch(38% 0.1046 49.8)",
+          "oklch(49% 0.1238 49.8)",
+          "oklch(61% 0.1238 49.8)",
+          "oklch(73% 0.0929 49.8)",
+          "oklch(84% 0.0550 49.8)",
+          "oklch(95% 0.0172 49.8)"
+        ]
+      },
+      "rose": {
+        "role": "primary",
+        "displayName": "Rose",
+        "canonical": "#a53056",
+        "tonalRamp": [
+          "oklch(15% 0.0516 5.1)",
+          "oklch(26% 0.0894 5.1)",
+          "oklch(38% 0.1307 5.1)",
+          "oklch(49% 0.1547 5.1)",
+          "oklch(61% 0.1547 5.1)",
+          "oklch(73% 0.1161 5.1)",
+          "oklch(84% 0.0688 5.1)",
+          "oklch(95% 0.0215 5.1)"
+        ]
+      },
+      "teal-highlight": {
+        "role": "primary",
+        "displayName": "Teal Highlight",
+        "canonical": "#71e1c7",
+        "tonalRamp": [
+          "oklch(15% 0.0367 176.3)",
+          "oklch(26% 0.0636 176.3)",
+          "oklch(38% 0.0930 176.3)",
+          "oklch(49% 0.1102 176.3)",
+          "oklch(61% 0.1102 176.3)",
+          "oklch(73% 0.0826 176.3)",
+          "oklch(84% 0.0490 176.3)",
+          "oklch(95% 0.0153 176.3)"
+        ]
+      },
+      "indigo-highlight": {
+        "role": "primary",
+        "displayName": "Indigo Highlight",
+        "canonical": "#bbb5ff",
+        "tonalRamp": [
+          "oklch(15% 0.0346 287.5)",
+          "oklch(26% 0.0600 287.5)",
+          "oklch(38% 0.0877 287.5)",
+          "oklch(49% 0.1038 287.5)",
+          "oklch(61% 0.1038 287.5)",
+          "oklch(73% 0.0779 287.5)",
+          "oklch(84% 0.0461 287.5)",
+          "oklch(95% 0.0144 287.5)"
+        ]
+      },
+      "amber-highlight": {
+        "role": "primary",
+        "displayName": "Amber Highlight",
+        "canonical": "#f8c875",
+        "tonalRamp": [
+          "oklch(15% 0.0384 80.0)",
+          "oklch(26% 0.0665 80.0)",
+          "oklch(38% 0.0972 80.0)",
+          "oklch(49% 0.1151 80.0)",
+          "oklch(61% 0.1151 80.0)",
+          "oklch(73% 0.0863 80.0)",
+          "oklch(84% 0.0511 80.0)",
+          "oklch(95% 0.0160 80.0)"
+        ]
+      },
+      "rose-highlight": {
+        "role": "primary",
+        "displayName": "Rose Highlight",
+        "canonical": "#ffabc2",
+        "tonalRamp": [
+          "oklch(15% 0.0341 1.7)",
+          "oklch(26% 0.0590 1.7)",
+          "oklch(38% 0.0863 1.7)",
+          "oklch(49% 0.1022 1.7)",
+          "oklch(61% 0.1022 1.7)",
+          "oklch(73% 0.0766 1.7)",
+          "oklch(84% 0.0454 1.7)",
+          "oklch(95% 0.0142 1.7)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#faf9f6",
+        "tonalRamp": [
+          "oklch(15% 0.0014 91.4)",
+          "oklch(26% 0.0024 91.4)",
+          "oklch(38% 0.0035 91.4)",
+          "oklch(49% 0.0041 91.4)",
+          "oklch(61% 0.0041 91.4)",
+          "oklch(73% 0.0031 91.4)",
+          "oklch(84% 0.0018 91.4)",
+          "oklch(95% 0.0006 91.4)"
+        ]
+      },
+      "charcoal": {
+        "role": "neutral",
+        "displayName": "Charcoal",
+        "canonical": "#141618",
+        "tonalRamp": [
+          "oklch(15% 0.0017 248.1)",
+          "oklch(26% 0.0029 248.1)",
+          "oklch(38% 0.0043 248.1)",
+          "oklch(49% 0.0051 248.1)",
+          "oklch(61% 0.0051 248.1)",
+          "oklch(73% 0.0038 248.1)",
+          "oklch(84% 0.0023 248.1)",
+          "oklch(95% 0.0007 248.1)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.9)",
+          "oklch(26% 0.0000 89.9)",
+          "oklch(38% 0.0000 89.9)",
+          "oklch(49% 0.0000 89.9)",
+          "oklch(61% 0.0000 89.9)",
+          "oklch(73% 0.0000 89.9)",
+          "oklch(84% 0.0000 89.9)",
+          "oklch(95% 0.0000 89.9)"
+        ]
+      },
+      "mint": {
+        "role": "primary",
+        "displayName": "Mint",
+        "canonical": "#dff3eb",
+        "tonalRamp": [
+          "oklch(15% 0.0079 169.9)",
+          "oklch(26% 0.0136 169.9)",
+          "oklch(38% 0.0199 169.9)",
+          "oklch(49% 0.0236 169.9)",
+          "oklch(61% 0.0236 169.9)",
+          "oklch(73% 0.0177 169.9)",
+          "oklch(84% 0.0105 169.9)",
+          "oklch(95% 0.0033 169.9)"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#b4232f",
+        "tonalRamp": [
+          "oklch(15% 0.0599 22.9)",
+          "oklch(26% 0.1038 22.9)",
+          "oklch(38% 0.1516 22.9)",
+          "oklch(49% 0.1796 22.9)",
+          "oklch(61% 0.1796 22.9)",
+          "oklch(73% 0.1347 22.9)",
+          "oklch(84% 0.0798 22.9)",
+          "oklch(95% 0.0249 22.9)"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Success",
+        "canonical": "#087455",
+        "tonalRamp": [
+          "oklch(15% 0.0336 166.1)",
+          "oklch(26% 0.0582 166.1)",
+          "oklch(38% 0.0851 166.1)",
+          "oklch(49% 0.1008 166.1)",
+          "oklch(61% 0.1008 166.1)",
+          "oklch(73% 0.0756 166.1)",
+          "oklch(84% 0.0448 166.1)",
+          "oklch(95% 0.0140 166.1)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Discovery greeting"
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Page title"
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Settings and statistics headings"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Body copy"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Book title"
+      },
+      "metadata": {
+        "displayName": "Metadata",
+        "purpose": "Book format and file size"
+      }
+    },
+    "shadows": [
+      {
+        "name": "cover",
+        "value": "0 3px 8px -3px rgb(17 26 32 / 24%), 0 1px 2px rgb(17 26 32 / 14%)",
+        "purpose": "Separate a jacket from the page."
+      },
+      {
+        "name": "picker",
+        "value": "0 10px 32px -8px rgb(12 19 23 / 22%)",
+        "purpose": "Keep the options distinct from adjacent labels."
+      }
+    ],
+    "motion": [
+      {
+        "name": "cover",
+        "value": "transform 180ms ease",
+        "purpose": "Lift a focused cover."
+      },
+      {
+        "name": "count",
+        "value": "380ms ease-out",
+        "purpose": "Update book counts."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "two columns",
+        "value": "480px"
+      },
+      {
+        "name": "three columns",
+        "value": "680px"
+      },
+      {
+        "name": "drawer",
+        "value": "860px"
+      },
+      {
+        "name": "four columns",
+        "value": "1080px"
+      },
+      {
+        "name": "five columns",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Apply the changes in a form.",
+      "html": "<button class=\"ds-button-primary\" type=\"button\">Save</button>",
+      "css": ".ds-button-primary{font:500 15px/1.5 system-ui;box-sizing:border-box;padding:7.5px 15px;min-height:37.5px;background:#076c5e;color:white;border:none;border-radius:10px;cursor:pointer}.ds-button-primary:hover{background:color-mix(in srgb,#076c5e,black 16%)}.ds-button-primary:focus-visible{outline:2px solid #076c5e;outline-offset:2px}.ds-button-primary:active{filter:brightness(.92)}"
+    },
+    {
+      "name": "Search",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Look up a title or author.",
+      "html": "<input class=\"ds-input\" type=\"search\" aria-label=\"Search books\" placeholder=\"Title, author or ISBN\">",
+      "css": ".ds-input{font:500 15px/1.5 system-ui;box-sizing:border-box;min-height:44px;width:100%;padding:0 12px;background:#fff;color:#202e35;border:1px solid #c9d0d0;border-radius:10px}.ds-input:hover{border-color:#076c5e}.ds-input:focus-visible{outline:2px solid #076c5e;outline-offset:2px}.ds-input:active{filter:brightness(.92)}"
+    },
+    {
+      "name": "Library link",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Show the current library destination.",
+      "html": "<a class=\"ds-navigation\" aria-current=\"page\" href=\"#dashboard\">Dashboard</a>",
+      "css": ".ds-navigation{font:500 15px/1.5 system-ui;box-sizing:border-box;display:block;padding:10px 11px;color:#076c5e;background:#e1edeC;border-radius:9px;text-decoration:none}.ds-navigation:hover{background:#d4e7e4}.ds-navigation:focus-visible{outline:2px solid #076c5e;outline-offset:2px}.ds-navigation:active{filter:brightness(.92)}"
+    },
+    {
+      "name": "Summary",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Show a collection count and unit.",
+      "html": "<section class=\"ds-panel\">Downloads<br><strong class=\"ds-count\">12</strong> books</section>",
+      "css": ".ds-panel{font:500 15px/1.5 system-ui;box-sizing:border-box;color:#202e35;background:white;border:1px solid #e4e6e5;border-radius:14px;padding:18px 20px;}.ds-count{font:650 39px/1.15 system-ui;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Discovery",
+      "kind": "custom",
+      "refersTo": "discovery",
+      "description": "Reserve a single tinted area for the greeting.",
+      "html": "<section class=\"ds-discovery\">Good morning</section>",
+      "css": ".ds-discovery{font:500 15px/1.5 system-ui;box-sizing:border-box;color:#0f2126;background:#dff3eb;padding:28px 24px;border-radius:16px;font:650 31.875px/1.22 system-ui;letter-spacing:-.04em}"
+    },
+    {
+      "name": "Book title",
+      "kind": "button",
+      "refersTo": "book-title",
+      "description": "Open book details from the caption.",
+      "html": "<button class=\"ds-book-title\" type=\"button\">Atlas of the coast</button>",
+      "css": ".ds-book-title{font:500 15px/1.5 system-ui;box-sizing:border-box;border:none;color:#0f2126;background:transparent;cursor:pointer;font:650 15px/1.4 system-ui;overflow-wrap:anywhere;text-align:left}.ds-book-title:hover{color:#076c5e}.ds-book-title:focus-visible{outline:2px solid #076c5e;outline-offset:2px}.ds-book-title:active{filter:brightness(.92)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "A quiet bookshelf",
+    "overview": "Give the reader a clear starting point. Discovery opens with one search field, a small reading scene and real book covers. In the library, a reader should be able to recognize a book, check its format and open its details with the keyboard or a thumb.\n\nUse [Refero Styles](https://styles.refero.design/) as a reference for specific decisions. The [Perplexity study](https://styles.refero.design/style/81afaa5c-73ac-4ef4-9a99-296da325ea6c) informs the warm background around search. The [Linear study](https://styles.refero.design/style/90ce5883-bb24-4466-93f7-801cd617b0d1) informs fine separators in dark mode. The [Figma study](https://styles.refero.design/style/5fd3b3b4-02ab-456a-87aa-e4395636b671) informs the restrained framing around colorful content.",
+    "keyCharacteristics": [
+      "Keep one primary action in each form.",
+      "Reserve the strongest color for the current action and selection.",
+      "Let the books supply the visual variety."
+    ],
+    "rules": [],
+    "dos": [
+      "Do check Chinese and English in all four palettes in both light and dark modes.",
+      "Do open each picker at 320px, verify its last choice and test Escape without changing the value.",
+      "Do verify empty, loading, failed and partially loaded collections separately."
+    ],
+    "donts": [
+      "Don't turn a count of loaded books into an account total while pages remain.",
+      "Don't place a second copy of the main navigation in a page header.",
+      "Don't rely on hover, animation or color alone to explain an action."
+    ]
+  }
+}

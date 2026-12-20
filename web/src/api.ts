@@ -23,7 +23,12 @@ export type Book = {
   date?: string;
 };
 
-export type Feed = { books: Book[]; total_pages: number; page: number };
+export type Feed = {
+  partial?: boolean;
+  books: Book[];
+  total_pages: number;
+  page: number;
+};
 
 export type Session = {
   setup: boolean;
@@ -47,6 +52,9 @@ export type Profile = {
   donations_expire?: string;
 };
 
+export const palettes = ["teal", "indigo", "amber", "rose"] as const;
+export type Palette = (typeof palettes)[number];
+
 export type Options = {
   Domain: string;
   Folder: string;
@@ -54,7 +62,11 @@ export type Options = {
   Language: string;
   Format: string;
   Order: string;
+  FromYear: number;
+  ToYear: number;
+  PageSize: number;
   Theme: string;
+  Palette: Palette;
   Locale: string;
   View: string;
   Retries: number;
@@ -72,6 +84,10 @@ export type Options = {
 };
 
 export type Settings = {
+  proxyEnv: boolean;
+  proxySource: "environment" | "custom" | "system";
+  kindleEnv?: { ready: boolean; security: string } | null;
+  deliveryFormats?: Record<"kindle" | "weread", string[]>;
   options: Options;
   version: string;
   signedIn: boolean;
@@ -102,7 +118,15 @@ export type ServerFilesResponse = {
 
 export const client = new QueryClient({
   defaultOptions: {
-    queries: { retry: false, staleTime: 60000, refetchOnWindowFocus: false },
+    // A loopback or LAN server can still be available when the device is
+    // offline. Never queue a delivery to run on a future reconnect.
+    queries: {
+      retry: false,
+      staleTime: 60000,
+      refetchOnWindowFocus: false,
+      networkMode: "always",
+    },
+    mutations: { retry: false, networkMode: "always" },
   },
 });
 
@@ -156,11 +180,18 @@ export function clearRecentSearches(): string[] {
   return [];
 }
 
+const savedPalette = readStorage("palette", "teal");
 export const ui = create<{
   locale: string;
   theme: string;
+  resume?: { key: string; book: Book };
+  previewTheme?: string;
+  previewPalette?: Palette;
+  writingPreferences: boolean;
+  palette: Palette;
   view: string;
   collapsed: boolean;
+  drafts: number;
   mobile: boolean;
   paletteOpen: boolean;
   notice: string;
@@ -168,8 +199,11 @@ export const ui = create<{
 }>(() => ({
   locale: readStorage("locale", "auto"),
   theme: readStorage("theme", "system"),
+  writingPreferences: false,
+  palette: palettes.find((p) => p === savedPalette) ?? "teal",
   view: "grid",
-  collapsed: false,
+  collapsed: readStorage("zlib_rail", "open") === "closed",
+  drafts: 0,
   mobile: false,
   paletteOpen: false,
   notice: "",
@@ -229,6 +263,14 @@ export function msg(code: string) {
       "Reconnect your Z-Library account in Settings.",
       "请在设置中重新登录 Z-Library。",
     ],
+    diagnostics_interrupted: [
+      "Mirror checks were interrupted. Run the check again.",
+      "镜像检测中断，请重新检测。",
+    ],
+    network: [
+      "Check your network connection, then try again.",
+      "请检查网络连接后重试。",
+    ],
     upstream: [
       "The library did not respond. Check your connection and mirror.",
       "图书服务无响应，请检查网络和镜像。",
@@ -237,8 +279,28 @@ export function msg(code: string) {
       "Re-enter your SMTP password after changing the server or sender.",
       "更换服务器或发件邮箱后，请重新输入 SMTP 密码。",
     ],
+    kindle_managed: [
+      "Kindle settings are managed by the server. Refresh the page.",
+      "Kindle 配置由服务器管理，请刷新页面。",
+    ],
     kindle_settings: ["Configure Kindle delivery first.", "请先配置 Kindle。"],
     weread_settings: ["Connect WeRead first.", "请先授权微信读书。"],
+    empty_download: [
+      "The book was empty. Check the mirror and your quota before retrying.",
+      "下载的文件为空，请检查镜像和剩余额度后再试。",
+    ],
+    download_incomplete: [
+      "Download interrupted. Check your connection and remaining quota before retrying.",
+      "下载中断，请检查网络和剩余额度后再试。",
+    ],
+    device_write_failed: [
+      "Could not write the file. Check available storage and folder permissions.",
+      "无法写入本地文件，请检查存储空间和文件夹权限。",
+    ],
+    unsupported_format: [
+      "This reader does not support the file format.",
+      "该阅读器不支持此文件格式。",
+    ],
     delivery_failed: [
       "Delivery failed. Check the format and account.",
       "发送失败，请检查格式和账号。",
@@ -248,26 +310,30 @@ export function msg(code: string) {
       "尝试过于频繁，请稍等一分钟。",
     ],
   };
-  return (errors[code] || [
-    "Request failed. Try again.",
-    "请求失败，请重试。",
-  ])[language(ui.getState().locale) ? 1 : 0];
+  return (errors[code] || ["Request failed. Try again.", "请求失败，请重试。"])[
+    language(ui.getState().locale) ? 1 : 0
+  ];
 }
 
 export async function request(
   path: string,
   body?: unknown,
   method = body === undefined ? "GET" : "POST",
+  options?: { signal: AbortSignal; accept: string },
 ) {
   const csrf = client.getQueryData<Session>(["session"])?.csrf || "";
   const r = await fetch("/api/v1/" + path, {
     method,
+    signal: options?.signal,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: {
+      ...(options && { Accept: options.accept }),
       "Content-Type": "application/json",
       "X-Zlib-Web": "1",
       "X-CSRF-Token": csrf,
     },
+  }).catch(() => {
+    throw new Error("network");
   });
   if (!r.ok) {
     const e = await r.json().catch(() => ({ error: "network" }));

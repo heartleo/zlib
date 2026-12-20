@@ -130,6 +130,26 @@ func TestPublicBookRedactsLinks(t *testing.T) {
 	}
 }
 
+func TestPublicBookDecodesLabelsOnceWithoutChangingStoredBook(t *testing.T) {
+	a := new(webApp)
+	b := zlib.Book{
+		Name:        "Reader&#039;s Atlas &amp; Guide&#27;",
+		Authors:     []string{"A &amp; B", "O&#x27;Brien"},
+		Publisher:   "A &amp; B",
+		Categories:  "Arts &amp; Crafts",
+		Description: "<p>Use &lt; and &gt;</p>",
+	}
+	for _, got := range []zlib.Book{a.publicFeedBook("popular", b), a.public(b)} {
+		if got.Name != "Reader's Atlas & Guide" || strings.Join(got.Authors, ",") != "A & B,O'Brien" ||
+			got.Publisher != "A & B" || got.Categories != "Arts & Crafts" {
+			t.Errorf("book labels were not decoded as text: %+v", got)
+		}
+		if got.Description != b.Description || b.Authors[0] != "A &amp; B" {
+			t.Error("decoding display labels changed the stored authors or the rich description")
+		}
+	}
+}
+
 func TestWebLibrary(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ZLIB_DATA_DIR", dir)
@@ -242,6 +262,12 @@ func TestWebLibrary(t *testing.T) {
 		if dw.Code != 200 || dw.Body.Len() == 0 {
 			t.Fatalf("files/download failed: %d", dw.Code)
 		}
+		dl.Header.Set("Range", "bytes=1-")
+		resumed := httptest.NewRecorder()
+		a.downloadFile(resumed, dl)
+		if resumed.Code != http.StatusPartialContent || resumed.Body.String() != dw.Body.String()[1:] {
+			t.Fatalf("saved copy did not resume at the selected byte, status %d", resumed.Code)
+		}
 		badDl := httptest.NewRequest("GET", "/?path=../escape.epub", nil)
 		bdw := httptest.NewRecorder()
 		a.downloadFile(bdw, badDl)
@@ -252,6 +278,13 @@ func TestWebLibrary(t *testing.T) {
 	call(a.deleteFile, "", fmt.Sprintf(`{"path":%q}`, filepath.ToSlash(saved.Path)))
 	if strings.Contains(call(a.files, "", "").Body.String(), filepath.ToSlash(saved.Path)) {
 		t.Fatal("deleted file still listed")
+	}
+	// A local favorite survives an upstream outage. Mark the incomplete
+	// collection so the dashboard cannot present it as an account total.
+	upstream.Close()
+	var fallback webFeed
+	if err := json.Unmarshal(call(a.books, "favorites", "").Body.Bytes(), &fallback); err != nil || !fallback.Partial || len(fallback.Books) != 1 {
+		t.Fatal("missing local-only favorites indicator")
 	}
 }
 
@@ -285,6 +318,9 @@ func TestWebHistoryCovers(t *testing.T) {
 				`{"id":101,"hash":"aaa","title":"With Cover","cover":%q,"year":"2024","date":"2026-12-01"},`+
 				`{"id":102,"hash":"bbb","title":"Without Cover","date":"2026-12-02"}`+
 				`],"pagination":{"current":1,"total_pages":1}}`, directCover)
+		case "/eapi/book/101/aaa":
+			detailCalls.Add(1)
+			fmt.Fprintf(w, `{"success":1,"book":{"id":101,"hash":"aaa","title":"With Cover","cover":%q}}`, lazyCover)
 		case "/eapi/book/102/bbb":
 			detailCalls.Add(1)
 			fmt.Fprintf(w, `{"success":1,"book":{"id":102,"hash":"bbb","title":"Without Cover","cover":%q}}`, lazyCover)
@@ -324,25 +360,29 @@ func TestWebHistoryCovers(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &feed); err != nil || len(feed.Books) != 2 {
 		t.Fatalf("unexpected history JSON: %v %s", err, rec.Body.String())
 	}
-	if !strings.HasPrefix(feed.Books[0].Cover, "/api/v1/cover/") || feed.Books[0].Year != "2024" || feed.Books[0].Date != "2026-12-01" {
+	if feed.Books[0].Cover != "/api/v1/book/101:aaa/cover" || feed.Books[0].Year != "2024" || feed.Books[0].Date != "2026-12-01" {
 		t.Fatalf("unexpected first history book: %+v", feed.Books[0])
 	}
 	if feed.Books[1].Cover != "/api/v1/book/102:bbb/cover" || feed.Books[1].Date != "2026-12-02" {
 		t.Fatalf("unexpected lazy history cover path: %+v", feed.Books[1])
 	}
 
-	// First request fetches /eapi/book/102/bbb and serves JPEG.
-	for range 2 {
+	if detailCalls.Load() != 0 {
+		t.Fatal("history feed eagerly fetched book details")
+	}
+
+	// Both history entries resolve through details and reuse the successful URL.
+	for _, ref := range []string{"101:aaa", "102:bbb", "101:aaa", "102:bbb"} {
 		cr := httptest.NewRequest("GET", "/", nil)
-		cr.SetPathValue("ref", "102:bbb")
+		cr.SetPathValue("ref", ref)
 		cw := httptest.NewRecorder()
 		a.bookCover(cw, cr)
 		if cw.Code != 200 || cw.Header().Get("Content-Type") != "image/jpeg" || cw.Body.Len() == 0 {
 			t.Fatalf("bookCover status=%d type=%q len=%d", cw.Code, cw.Header().Get("Content-Type"), cw.Body.Len())
 		}
 	}
-	if detailCalls.Load() != 1 {
-		t.Fatalf("expected 1 upstream detail call for cached book cover, got %d", detailCalls.Load())
+	if detailCalls.Load() != 2 {
+		t.Fatalf("expected 1 upstream detail call per book, got %d total", detailCalls.Load())
 	}
 
 	// Book without a cover returns 404.

@@ -14,7 +14,7 @@ A Z-Library CLI for you and your AI agents.
 
 English | [简体中文](README.zh.md)
 
-[Install](#install) · [Quick start](#quick-start) · [Terminal interface](#terminal-interface) · [Commands](#commands) · [Agent setup](#agent-setup) · [Docs](#documentation)
+[Install](#install) · [Quick start](#quick-start) · [Web UI](#web-ui) · [Docker](#docker) · [Terminal interface](#terminal-interface) · [Commands](#commands) · [Agent setup](#agent-setup) · [Docs](#documentation)
 
 </div>
 
@@ -29,6 +29,8 @@ English | [简体中文](README.zh.md)
 🔍 **Search** — filter by year, language, and format; sort results\
 📚 **Browse** — favorites, recommendations, popular books, and download history\
 📥 **Download** — view book details, choose a download directory\
+🖥️ **Web UI** — search, browse, download, and send books to Kindle or WeRead from your [browser](docs/web.md)\
+🐳 **Docker** — run the web UI and OPDS catalog with [Docker Compose](docs/web.md#start-with-docker)\
 📡 **OPDS support** — search, browse, and download books on [OPDS-compatible e-readers](docs/opds.md)\
 🖼️ **Covers** — show book [covers](docs/covers.md) in the terminal\
 🏷️ **Metadata** — look up and edit e-book [metadata](docs/metadata.md)\
@@ -67,12 +69,11 @@ Or download a binary from [Releases](https://github.com/heartleo/zlib/releases/l
 and put it on your `PATH`. See [Installation](docs/installation.md) for Go
 installation, source builds, and upgrades.
 
-For a browser and an OPDS reader on the same port, run `zlib serve` or
-[start with Docker Compose](docs/web.md).
+For browser access, [start the web UI](#web-ui) or [deploy with Docker](#docker).
 
 ## Quick start
 
-You need a Z-Library account. First, find a domain reachable from your network:
+You need a Z-Library account. For the terminal, start by finding a reachable domain.
 
 ```sh
 zlib doctor
@@ -87,14 +88,72 @@ zlib tui
 ```
 
 Press `/`, choose `/search`, enter a title, author, or ISBN, and press `Ctrl+S`.
-You can also type `/search dune` and press `Enter`. Select a book and press `Enter`
-to confirm the download.
+You can also type `/search dune` and press `Enter`. Select a book, press `Enter`
+and confirm the download.
 
 Downloads default to the current directory. You can choose another folder before
 downloading. Login is saved locally; subsequent sessions only need `zlib tui`.
 
 If no domain works or login fails, see [Troubleshooting](docs/troubleshooting.md).
 Existing browser sessions can be [imported as cookies](docs/troubleshooting.md#login-returns-authorization-failed).
+
+## Web UI
+
+Search, browse, download, and send books to Kindle or WeRead from your browser.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="web/screenshots/discover-en-dark.jpg">
+  <img src="web/screenshots/discover-en-light.jpg" width="100%" alt="Discover in the zlib web UI, with a search box and a shelf of popular books">
+</picture>
+
+- **Download directly or keep a copy**: save books straight to your phone or computer, or keep a copy on the server to re-download or send again without spending extra quota.
+- **Search & organize**: browse discovery shelves, filter by format, language, and year, and compare favorites against download history to spot books you have not downloaded yet.
+- **Send to your readers**: deliver books to Kindle, import into WeRead by QR code, or enable a password-protected OPDS 1.2 catalog from one settings page.
+- **Themes, diagnostics & shortcuts**: switch light and dark palettes, test mirrors live, and open the command palette with `Ctrl+K` or `Cmd+K`.
+
+Start the server from a [release](https://github.com/heartleo/zlib/releases)
+with the embedded UI, or [build from source](docs/web.md#build-and-test):
+
+```sh
+zlib serve
+```
+
+Use `zlib serve --port 18767` to choose a port or `zlib serve --port 0` to pick a free one.
+
+### First sign-in
+
+1. Open the URL printed at startup (default [127.0.0.1:18766](http://127.0.0.1:18766/)) and paste the one-time setup token. Keep the logs private.
+2. Set an admin password of at least 12 characters and connect Z-Library if prompted. The binary shares your saved CLI login by default.
+3. Search by title, author, or ISBN, then download to your device, save a copy on the server, or send to Kindle or WeRead.
+
+The server accepts local connections only by default. Put it behind
+[HTTPS](docs/web.md#remote-access) for remote access. See the
+[Web UI guide](docs/web.md) for shortcuts, storage paths, and reader setup.
+
+## Docker
+
+Deploy the web UI and OPDS catalog with Docker Compose (`linux/amd64` and
+`linux/arm64`).
+
+Save [compose.yaml](compose.yaml) in a dedicated directory and start the
+service:
+
+```sh
+docker compose up -d --pull always
+docker compose logs zlib
+```
+
+Open [127.0.0.1:18765](http://127.0.0.1:18765/), paste the one-time setup
+token from the logs, and continue from step 2 of [First sign-in](#first-sign-in).
+
+- **Custom settings**: pulls `ghcr.io/heartleo/zlib:latest` by default. Copy [.env.example](.env.example) to a private `.env` to change the port (`ZLIB_PORT`), pin a release (`ZLIB_IMAGE` without `v`), or set a proxy (`ZLIB_PROXY`) and Kindle SMTP, then run `docker compose up -d`.
+- **Backups**: stop the container and back up the `data` and `downloads` volumes before upgrading. Avoid `docker compose down -v`, which deletes both volumes.
+
+See the [Docker guide](docs/web.md#start-with-docker) for
+[local builds](docs/web.md#local-image),
+[storage permissions](docs/web.md#storage-and-permissions),
+[upgrades and rollback](docs/web.md#back-up-upgrade-and-roll-back), and
+[image publishing](docs/container-release.md).
 
 ## Terminal interface
 
@@ -122,7 +181,8 @@ Settings live under `/config` (network, downloads, search formats, metadata, Kin
 
 ## Commands
 
-Pass a query for table output, or add `--json` for scripts:
+Run `zlib search` to open the search form. Pass a query for table output
+or add `--json` to a query for scripts.
 
 ```sh
 zlib search "dune" --ext epub
@@ -218,7 +278,8 @@ delivery, WeRead import and metadata editing. See [MCP server](docs/mcp.md) for 
 | [Kindle](docs/kindle.md)                   | SMTP setup and delivery                        |
 | [WeRead](docs/weread.md)                   | QR login and imports into WeRead               |
 | [MCP server](docs/mcp.md)                  | Client setup, flags, and tools for `zlib mcp`  |
-| [Web UI and Docker](docs/web.md)          | Server setup, authentication and storage      |
+| [Web UI](docs/web.md#use-the-library)      | First sign-in, search, downloads, delivery, and settings |
+| [Docker](docs/web.md#start-with-docker)    | Compose, proxy, storage, backups, and upgrades        |
 | [OPDS catalog](docs/opds.md)               | Browse and download from an e-reader app       |
 | [Troubleshooting](docs/troubleshooting.md) | Login and network problems                     |
 

@@ -1,13 +1,14 @@
-import { useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { forgetCopy } from "../components/BookActions";
+import { CollectionFilter } from "../components/CollectionFilter";
+import { Illustration } from "@/components/Illustration";
+import { useMemo, useRef, useState } from "react";
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
-  FolderOpen,
   LoaderCircle,
-  Search,
-  Send,
-  Smartphone,
   Trash2,
-  X,
 } from "lucide-react";
 import {
   api,
@@ -19,25 +20,30 @@ import {
   ui,
   useAPI,
   useT,
+  type Settings,
   type ServerFile,
   type ServerFilesResponse,
 } from "../api";
-import {
-  formatBadgeClass,
-  formatBytes,
-  formatDate,
-} from "../lib/catalog";
+import { formatBadgeClass, formatBytes, formatDate } from "../lib/catalog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/ui/button";
 
-export function FilesPage() {
+import { DeliveryButtons, kindleReady } from "../components/DeliveryButtons";
+
+const pageSize = 50;
+export default function FilesPage({ s }: { s: Settings }) {
   const t = useT();
   const zh = language(ui((st) => st.locale));
   const query = useAPI<ServerFilesResponse>("files");
   const files = query.data?.files || [];
 
-  const [needle, setNeedle] = useState("");
+  const { state } = useLocation();
+  const [needle, setNeedle] = useState(
+    typeof state?.path === "string" ? state.path : "",
+  );
   const [format, setFormat] = useState("");
+  const [requestedPage, setPage] = useState(1);
+  const list = useRef<HTMLDivElement>(null);
   const [busyKey, setBusyKey] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ServerFile>();
   const [deleting, setDeleting] = useState(false);
@@ -61,6 +67,16 @@ export function FilesPage() {
     });
   }, [files, format, needle]);
 
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(requestedPage, pages);
+  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  function changePage(next: number) {
+    setPage(next);
+    list.current?.focus({ preventScroll: true });
+    list.current?.scrollIntoView({ block: "start" });
+  }
+
   async function deliver(file: ServerFile, target: "kindle" | "weread") {
     const key = file.path + ":" + target;
     setBusyKey(key);
@@ -83,6 +99,7 @@ export function FilesPage() {
     setDeleting(true);
     try {
       await api("files", { path: deleteTarget.path }, "DELETE");
+      forgetCopy(deleteTarget.path);
       toast(t("File deleted", "文件已删除"));
       setDeleteTarget(undefined);
       await client.invalidateQueries({ queryKey: ["files"] });
@@ -97,77 +114,58 @@ export function FilesPage() {
     <>
       <div className="page-head">
         <div className="page-title">
-          <div className="page-icon">
-            <FolderOpen size={19} aria-hidden="true" />
-          </div>
-          <div>
-            <h1>{t("Server library", "服务器书库")}</h1>
-            <div className="page-sub">
-              {query.data?.root
-                ? `${query.data.root} · `
-                : ""}
-              <span className="tabular">
-                {t(`${files.length} files`, `${files.length} 个文件`)}
-              </span>
-            </div>
-          </div>
+          <h1>{t("Server library", "服务器书库")}</h1>
+          {query.data && (
+            <span role="status" className="collection-count tabular">
+              {format || needle
+                ? t(
+                    `${filtered.length} of ${files.length}`,
+                    `${filtered.length} / ${files.length} 个文件`,
+                  )
+                : t(
+                    `${files.length} ${files.length === 1 ? "file" : "files"}`,
+                    `${files.length} 个文件`,
+                  )}
+            </span>
+          )}
         </div>
       </div>
 
+      <div className="collection-note">
+        <span>
+          {t(
+            "Download or send these copies without using your daily quota.",
+            "下载或发送已有副本不会消耗今日下载额度。",
+          )}
+        </span>
+        {!kindleReady(s) && (
+          <Link className="more" to="/settings/kindle">
+            {t("Set up Kindle", "设置 Kindle")}
+          </Link>
+        )}
+        {!s.weRead && (
+          <Link className="more" to="/settings/weread">
+            {t("Connect WeRead", "连接微信读书")}
+          </Link>
+        )}
+      </div>
       {files.length > 0 && (
-        <div className="filter-toolbar">
-          <div className="filter-toolbar-row">
-            <div className="filter-search-box">
-              <Search size={15} aria-hidden="true" />
-              <input
-                type="text"
-                value={needle}
-                onChange={(e) => setNeedle(e.target.value)}
-                placeholder={t("Filter saved files…", "筛选已保存文件…")}
-                aria-label={t("Filter saved files", "筛选已保存文件")}
-              />
-              {needle && (
-                <button
-                  type="button"
-                  className="clear-input-btn"
-                  aria-label={t("Clear filter", "清空筛选")}
-                  onClick={() => setNeedle("")}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            <div className="format-pills-scroll">
-              <button
-                type="button"
-                className="fmt-filter-pill"
-                aria-pressed={format === ""}
-                onClick={() => setFormat("")}
-              >
-                <span>{t("All", "全部")}</span>
-                <span className="count">{files.length}</span>
-              </button>
-              {formatCounts.map(([ext, cnt]) => (
-                <button
-                  key={ext}
-                  type="button"
-                  className="fmt-filter-pill"
-                  aria-pressed={format === ext}
-                  onClick={() => setFormat(format === ext ? "" : ext)}
-                >
-                  <span
-                    translate="no"
-                    className={`fmt-pill ${formatBadgeClass(ext)}`}
-                  >
-                    {ext}
-                  </span>
-                  <span className="count">{cnt}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+        <CollectionFilter
+          label={t("Filter saved files", "筛选已保存文件")}
+          placeholder={t("File or folder…", "文件名或目录…")}
+          query={needle}
+          setQuery={(v) => {
+            setNeedle(v);
+            setPage(1);
+          }}
+          format={format}
+          setFormat={(v) => {
+            setFormat(v);
+            setPage(1);
+          }}
+          counts={formatCounts}
+          total={files.length}
+        />
       )}
 
       {query.isLoading ? (
@@ -183,19 +181,31 @@ export function FilesPage() {
         </div>
       ) : !filtered.length ? (
         <div className="empty">
-          <FolderOpen aria-hidden="true" />
+          <Illustration name="books" />
           <p>
             {files.length === 0
               ? t(
-                  "No books saved on this server yet. Open any book and choose “Save copy”.",
-                  "服务器暂无已保存图书。打开任意图书并点击“存到服务器”即可保存。",
+                  "Open a book and choose “Download to server” to keep a copy here.",
+                  "打开图书详情并选择“下载到服务器”，副本会出现在这里。",
                 )
               : t("No matching files", "未找到匹配的文件")}
           </p>
+          {files.length > 0 && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setNeedle("");
+                setFormat("");
+                setPage(1);
+              }}
+            >
+              {t("Clear filters", "清除筛选")}
+            </Button>
+          )}
         </div>
       ) : (
-        <div className="files-list">
-          {filtered.map((file) => (
+        <div className="files-list scroll-mt-24" ref={list} tabIndex={-1}>
+          {visible.map((file) => (
             <div className="file-row" key={file.path}>
               <div className="file-row-info">
                 <div className="flex items-center gap-2">
@@ -228,45 +238,21 @@ export function FilesPage() {
                     download={file.name}
                   >
                     <Download size={14} aria-hidden="true" />
-                    {t("Download", "下载")}
+                    {t("Download to device", "下载到本地")}
                   </a>
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!!busyKey}
-                  onClick={() => deliver(file, "kindle")}
-                >
-                  {busyKey === file.path + ":kindle" ? (
-                    <LoaderCircle
-                      size={14}
-                      className="animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Send size={14} aria-hidden="true" />
-                  )}
-                  Kindle
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!!busyKey}
-                  onClick={() => deliver(file, "weread")}
-                >
-                  {busyKey === file.path + ":weread" ? (
-                    <LoaderCircle
-                      size={14}
-                      className="animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Smartphone size={14} aria-hidden="true" />
-                  )}
-                  {t("WeRead", "微信读书")}
-                </Button>
+                <DeliveryButtons
+                  s={s}
+                  extension={file.extension}
+                  compact
+                  busy={!!busyKey}
+                  sending={
+                    busyKey.startsWith(file.path + ":")
+                      ? busyKey.slice(file.path.length + 1)
+                      : ""
+                  }
+                  onSend={(target) => deliver(file, target)}
+                />
                 <Button
                   type="button"
                   variant="ghost"
@@ -280,6 +266,37 @@ export function FilesPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {pages > 1 && (
+        <nav className="pager" aria-label={t("File pages", "文件分页")}>
+          <Button
+            aria-label={t("Previous page", "上一页")}
+            variant="outline"
+            size="sm"
+            disabled={page === 1}
+            onClick={() => changePage(page - 1)}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+            {t("Previous", "上一页")}
+          </Button>
+          <span
+            className="tabular text-sm text-[var(--muted)]"
+            aria-live="polite"
+          >
+            {page} / {pages}
+          </span>
+          <Button
+            aria-label={t("Next page", "下一页")}
+            variant="outline"
+            size="sm"
+            disabled={page === pages}
+            onClick={() => changePage(page + 1)}
+          >
+            {t("Next", "下一页")}
+            <ChevronRight size={16} aria-hidden="true" />
+          </Button>
+        </nav>
       )}
 
       <ConfirmDialog

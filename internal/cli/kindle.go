@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -19,7 +21,7 @@ const defaultKindleSMTPHost = "smtp.gmail.com"
 const defaultKindleSMTPPort = 587
 
 // Kindle-supported file extensions for the file picker.
-var kindleAllowedTypes = []string{".epub", ".pdf", ".txt", ".doc", ".docx", ".html", ".htm", ".rtf", ".jpg", ".jpeg", ".png", ".bmp", ".gif"}
+var kindleAllowedTypes = zlib.KindleFormats
 
 var kindleCmd = &cobra.Command{
 	Use:   "kindle",
@@ -84,7 +86,7 @@ func init() {
 // sendDownloadedFileToKindle emails filePath to the configured Kindle address
 // and returns that address. With report it shows the spinner on a terminal
 // and prints the outcome on stdout; without it (--json) stdout stays free for
-// the caller's document and only the "Sending" status reaches stderr.
+// the caller's document and progress and errors go to stderr.
 func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
 	cfg, password, err := kindleDeliverySettings()
 	if err != nil {
@@ -98,12 +100,28 @@ func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if sm := result.(kindleSendModel); sm.err != nil {
+		sm := result.(kindleSendModel)
+		if sm.checked {
+			fmt.Fprintln(os.Stderr, kindleCheckPassed)
+		}
+		if sm.err != nil {
 			return "", sm.err
 		}
 	} else {
-		lipgloss.Fprintln(os.Stderr, "Sending to Kindle...")
-		if err := zlib.SendToKindle(filePath, cfg, password); err != nil {
+		ctx := context.Background()
+		check := cfg.ChecksEPUB(filePath)
+		if check {
+			lipgloss.Fprintln(os.Stderr, kindleChecking)
+		}
+		delivery, err := zlib.PrepareKindleDelivery(ctx, filePath, cfg, password)
+		if err != nil {
+			return "", err
+		}
+		if check {
+			fmt.Fprintln(os.Stderr, kindleCheckPassed)
+		}
+		lipgloss.Fprintln(os.Stderr, kindleSending)
+		if err := delivery.Send(ctx); err != nil {
 			return "", err
 		}
 	}
@@ -115,6 +133,12 @@ func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
 	}
 	return cfg.To, nil
 }
+
+const (
+	kindleChecking    = "Checking EPUB content..."
+	kindleCheckPassed = "EPUB content check passed"
+	kindleSending     = "Sending to Kindle..."
+)
 
 func kindleDeliverySettings() (zlib.KindleConfig, string, error) {
 	cfg, err := config.LoadKindleConfig()
@@ -144,19 +168,29 @@ func sendFileToKindlePlain(ctx context.Context, filePath string) (string, error)
 	return cfg.To, zlib.SendToKindleContext(ctx, filePath, cfg, password)
 }
 
-// — kindle send model (spinner during SMTP send) —
+// — Kindle attachment check and SMTP send —
+
+var errKindleCheckCanceled = errors.New("EPUB check canceled before sending")
 
 type kindleSendModel struct {
-	width, height int
-	filePath      string
-	cfg           zlib.KindleConfig
-	password      string
-	spinner       spinner.Model
-	err           error
-	done          bool
+	width, height     int
+	filePath          string
+	cfg               zlib.KindleConfig
+	password          string
+	spinner           spinner.Model
+	err               error
+	done              bool
+	checking, checked bool
 }
 
-type kindleSendDoneMsg struct{}
+type kindleCheckedMsg struct {
+	delivery *zlib.KindleDelivery
+	err      error
+}
+
+type kindleSendDoneMsg struct {
+	err error
+}
 
 func newKindleSendModel(filePath string, cfg zlib.KindleConfig, password string) kindleSendModel {
 	s := spinner.New()
@@ -167,6 +201,7 @@ func newKindleSendModel(filePath string, cfg zlib.KindleConfig, password string)
 		cfg:      cfg,
 		password: password,
 		spinner:  s,
+		checking: cfg.ChecksEPUB(filePath),
 	}
 }
 
@@ -176,10 +211,15 @@ func (m kindleSendModel) Init() tea.Cmd {
 
 func (m kindleSendModel) sendCmd() tea.Cmd {
 	return func() tea.Msg {
-		if err := zlib.SendToKindle(m.filePath, m.cfg, m.password); err != nil {
-			return errMsg{err}
+		if m.checking {
+			started := time.Now()
+			delivery, err := zlib.PrepareKindleDelivery(context.Background(), m.filePath, m.cfg, m.password)
+			// Keep fast checks visible without delaying scripts or blocking input.
+			time.Sleep(500*time.Millisecond - time.Since(started))
+			return kindleCheckedMsg{delivery: delivery, err: err}
 		}
-		return kindleSendDoneMsg{}
+		err := zlib.SendToKindleContext(context.Background(), m.filePath, m.cfg, m.password)
+		return kindleSendDoneMsg{err: err}
 	}
 }
 
@@ -191,11 +231,29 @@ func (m kindleSendModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case errMsg:
 		m.err = msg.err
 		return m, tea.Quit
+	case kindleCheckedMsg:
+		// A check can finish after Ctrl+C, before the shell consumes tea.Quit.
+		if !m.checking || m.err != nil {
+			return m, nil
+		}
+		m.checking = false
+		if msg.err != nil {
+			m.err = msg.err
+			return m, tea.Quit
+		}
+		m.checked = true
+		return m, func() tea.Msg {
+			return kindleSendDoneMsg{err: msg.delivery.Send(context.Background())}
+		}
 	case kindleSendDoneMsg:
-		m.done = true
+		m.done, m.err = msg.err == nil, msg.err
 		return m, tea.Quit
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
+			if m.checking {
+				m.err = errKindleCheckCanceled
+				return m, tea.Quit
+			}
 			m.err = fmt.Errorf("stopped waiting; email delivery may still complete")
 			return m, tea.Quit
 		}
@@ -208,9 +266,39 @@ func (m kindleSendModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m kindleSendModel) View() tea.View {
-	return screenView(m.width, m.height, "Send to Kindle", bookCell(m.filePath), m.viewContent(), "To: "+bookCell(m.cfg.To), uiKey("ctrl+c", "stop waiting"))
+	if m.err != nil {
+		page := m.failurePage()
+		page.width, page.height = m.width, m.height
+		return page.View()
+	}
+	action := "stop waiting"
+	if m.checking {
+		action = "cancel"
+	}
+	return screenView(m.width, m.height, "Send to Kindle", bookCell(m.filePath), m.viewContent(), "To: "+bookCell(m.cfg.To), uiKey("ctrl+c", action))
 }
 
 func (m kindleSendModel) viewContent() string {
-	return fmt.Sprintf("  %s Sending to Kindle...\n", m.spinner.View())
+	if m.checking {
+		return fmt.Sprintf("  %s %s\n", m.spinner.View(), kindleChecking)
+	}
+	sending := fmt.Sprintf("  %s %s\n", m.spinner.View(), kindleSending)
+	if m.checked && (m.height == 0 || m.height >= 8) {
+		return "  " + m.checkResult() + "\n" + sending
+	}
+	return sending
+}
+
+func (m kindleSendModel) checkResult() string {
+	if !m.checked {
+		return ""
+	}
+	return colorGreen(symbolSuccess) + " " + kindleCheckPassed
+}
+
+func (m kindleSendModel) successMessage() string {
+	if m.checked {
+		return "Email sent to Kindle · " + kindleCheckPassed
+	}
+	return "Email sent to Kindle"
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,18 +24,53 @@ import (
 )
 
 func init() {
+	rootCmd.AddCommand(newServeCommand())
+}
+
+func newServeCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "serve", Short: "Serve the web app, API and OPDS catalog", Args: cobra.NoArgs, RunE: runServe}
-	cmd.Flags().String("addr", opdsDefaultAddr, "HTTP listen address")
-	rootCmd.AddCommand(cmd)
+	cmd.Flags().String("addr", "", "Listen on `host:port` instead of using --port or ZLIB_SERVE_PORT")
+	cmd.Flags().String("port", "18766", "HTTP `port` on 127.0.0.1 (0 picks a free port, overrides ZLIB_SERVE_PORT)")
+	return cmd
+}
+
+func serveAddr(cmd *cobra.Command) (string, error) {
+	flags := cmd.Flags()
+	if flags.Changed("addr") {
+		if flags.Changed("port") {
+			return "", &usageError{errors.New("use either --addr or --port")}
+		}
+		addr, _ := flags.GetString("addr")
+		if addr == "" {
+			return "", &usageError{errors.New("--addr requires host:port")}
+		}
+		return addr, nil
+	}
+	port, _ := flags.GetString("port")
+	source := "--port"
+	if env := strings.TrimSpace(os.Getenv("ZLIB_SERVE_PORT")); !flags.Changed("port") && env != "" {
+		port, source = env, "ZLIB_SERVE_PORT"
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return "", &usageError{fmt.Errorf("%s must be an integer from 0 to 65535", source)}
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.FormatUint(n, 10)), nil
 }
 
 func runServe(cmd *cobra.Command, _ []string) error {
+	addr, err := serveAddr(cmd)
+	if err != nil {
+		return err
+	}
 	if !server.HasUI() {
 		return errors.New("web assets missing: run make build or install a release binary")
 	}
-	addr, _ := cmd.Flags().GetString("addr")
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("%w. Try zlib serve --port 0 to pick a free local port", err)
+		}
 		return err
 	}
 	defer ln.Close()
@@ -80,6 +116,8 @@ type webApp struct {
 	client       func() (*zlib.Client, string, error)
 	mu           sync.RWMutex
 	prefs        webPreferences
+	proxyEnv     string
+	kindleEnv    *webKindleEnv
 	root         string
 	favorites    service.Favorites
 	coverMu      sync.Mutex
@@ -104,6 +142,7 @@ func newWeb(root string, out io.Writer) (http.Handler, error) {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /settings", a.settings)
 	m.HandleFunc("PUT /settings", a.save)
+	m.HandleFunc("PATCH /settings/theme", a.patchTheme)
 	m.HandleFunc("GET /metadata", a.metadataSettings)
 	m.HandleFunc("PUT /metadata", a.metadataSettings)
 	m.HandleFunc("POST /login", a.login)
@@ -132,15 +171,11 @@ func (a *webApp) catalog() server.Catalog {
 		return server.Catalog{}
 	}
 	cfg := opdsConfig{
-		prefix:     "/opds",
-		baseURL:    p.Origin,
-		savedBooks: a.favorites.Merge,
-		searchDefaults: func() (*zlib.SearchOptions, error) {
-			return searchOptions(searchFilterValues{
-				Languages: []string{p.Language}, Extensions: strings.Split(p.Format, ","),
-				Exact: p.Exact, Order: p.Order,
-			})
-		},
+		prefix:         "/opds",
+		baseURL:        p.Origin,
+		savedBooks:     a.favorites.Merge,
+		searchDefaults: p.searchDefaults,
+		pageSize:       p.PageSize,
 		clientFactory: func() (*zlib.Client, error) {
 			c, _, err := a.client()
 			return c, err

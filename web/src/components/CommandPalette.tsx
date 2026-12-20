@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Activity,
+  ChartNoAxesCombined,
   ArrowRight,
   Compass,
   Flame,
@@ -15,28 +16,36 @@ import {
   Settings2,
   Sparkles,
   Terminal,
-  UserRound,
 } from "lucide-react";
 import {
   pushRecentSearch,
   readRecentSearches,
   ui,
   useT,
+  type Settings,
 } from "../api";
-import { formatBadgeClass, QUICK_FORMATS } from "../lib/catalog";
+import { QUICK_FORMATS, searchParams } from "../lib/catalog";
 
 type PaletteItem = {
   id: string;
   label: string;
   description: string;
   hint?: string;
+  aliases?: string[];
   icon: typeof Search;
   run: () => void;
 };
 
-export function CommandPalette() {
+export function CommandPalette({
+  defaults,
+  connected,
+}: {
+  connected: boolean;
+  defaults: Settings["options"];
+}) {
+  const opener = useRef<HTMLElement | null>(null);
   const open = ui((s) => s.paletteOpen);
-  const theme = ui((s) => s.theme);
+
   const t = useT();
   const nav = useNavigate();
   const [raw, setRaw] = useState("");
@@ -65,7 +74,8 @@ export function CommandPalette() {
       return;
     }
     pushRecentSearch(clean);
-    const params = new URLSearchParams({ q: clean, custom: "1" });
+    const params = fmt ? searchParams("", defaults) : new URLSearchParams();
+    params.set("q", clean);
     if (fmt) params.set("format", fmt);
     close();
     nav("/search?" + params.toString());
@@ -89,7 +99,7 @@ export function CommandPalette() {
       {
         id: "/discover",
         label: "/discover",
-        description: t("Dashboard & reading overview", "发现首页与概览"),
+        description: t("Discover books", "发现图书"),
         icon: Compass,
         run: () => {
           close();
@@ -114,6 +124,19 @@ export function CommandPalette() {
         run: () => {
           close();
           nav("/recommended");
+        },
+      },
+      {
+        id: "/dashboard",
+        label: "/dashboard",
+        description: t(
+          "Download and favorite statistics",
+          "仪表盘 · 下载与收藏统计",
+        ),
+        icon: ChartNoAxesCombined,
+        run: () => {
+          close();
+          nav("/dashboard");
         },
       },
       {
@@ -167,50 +190,50 @@ export function CommandPalette() {
         },
       },
       {
-        id: "/profile",
-        label: "/profile",
-        description: t("Account profile & daily quota", "账号信息与今日额度"),
-        icon: UserRound,
+        id: "/settings",
+        label: "/settings",
+        aliases: ["/config", "/配置", "/设置", "/profile"],
+        description: t(
+          "Settings · Account, appearance & delivery",
+          "设置 · 账号、外观与发送",
+        ),
+        icon: Settings2,
         run: () => {
           close();
           nav("/settings/account");
         },
       },
       {
-        id: "/settings",
-        label: "/settings",
-        description: t("Server & delivery preferences", "服务器与发送设置"),
-        icon: Settings2,
-        run: () => {
-          close();
-          nav("/settings/search");
-        },
-      },
-      {
         id: "/theme",
         label: "/theme",
-        description: t("Cycle Dark / Light / System theme", "切换深色 / 浅色 / 跟随系统"),
-        hint: theme,
+        description: t("Appearance settings", "外观设置"),
         icon: Palette,
         run: () => {
-          ui.setState({
-            theme:
-              theme === "dark" ? "light" : theme === "light" ? "system" : "dark",
-          });
           close();
+          nav("/settings/appearance");
         },
       },
     ],
-    [nav, t, theme],
+    [nav, t],
   );
 
   const items: PaletteItem[] = useMemo(() => {
     const q = raw.trim();
-    if (q.startsWith("/")) {
-      const needle = q.toLowerCase();
-      return commands.filter(
+    const available = connected
+      ? commands
+      : commands.filter((c) =>
+          ["/settings", "/theme", "/files", "/doctor", "/opds"].includes(c.id),
+        );
+    if (q.startsWith("/") || !connected) {
+      const exact = available.find(
+        (c) => c.id === q.toLowerCase() || c.aliases?.includes(q.toLowerCase()),
+      );
+      if (exact) return [exact];
+      const needle = q.replace(/^\//, "").toLowerCase();
+      return available.filter(
         (c) =>
           c.label.includes(needle) ||
+          c.aliases?.some((a) => a.includes(needle)) ||
           c.description.toLowerCase().includes(needle),
       );
     }
@@ -219,7 +242,10 @@ export function CommandPalette() {
         id: "search-query",
         label: t(`Search for “${q}”`, `搜索“${q}”`),
         description: format
-          ? t(`Format: ${format.toUpperCase()}`, `格式：${format.toUpperCase()}`)
+          ? t(
+              `Format: ${format.toUpperCase()}`,
+              `格式：${format.toUpperCase()}`,
+            )
           : t("Search title, author, or ISBN", "按书名、作者或 ISBN 搜索"),
         hint: "Enter",
         icon: Search,
@@ -228,6 +254,7 @@ export function CommandPalette() {
       const matchedCmds = commands.filter(
         (c) =>
           c.label.includes(q.toLowerCase()) ||
+          c.aliases?.some((a) => a.includes(q.toLowerCase())) ||
           c.description.toLowerCase().includes(q.toLowerCase()),
       );
       return [searchItem, ...matchedCmds.slice(0, 4)];
@@ -240,12 +267,18 @@ export function CommandPalette() {
       run: () => goSearch(term, format),
     }));
     return [...recentItems, ...commands];
-  }, [raw, format, recent, commands, t]);
+  }, [raw, format, recent, commands, defaults, t, connected]);
 
   useEffect(() => {
     setActive(0);
   }, [raw]);
 
+  useEffect(() => {
+    if (open)
+      document
+        .querySelector(".palette-item[data-active=true]")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [open, active]);
   if (!open) return null;
 
   return (
@@ -254,7 +287,27 @@ export function CommandPalette() {
         <Dialog.Overlay className="scrim" />
         <Dialog.Content
           className="palette-dialog"
+          onOpenAutoFocus={() => {
+            opener.current =
+              document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null;
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (
+              document.activeElement === document.body &&
+              opener.current?.isConnected
+            )
+              opener.current.focus();
+          }}
+          aria-describedby={undefined}
           onKeyDown={(e) => {
+            if (
+              e.nativeEvent.isComposing ||
+              !(e.target instanceof HTMLInputElement)
+            )
+              return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setActive((i) => (items.length ? (i + 1) % items.length : 0));
@@ -287,19 +340,30 @@ export function CommandPalette() {
               />
             )}
             <input
-              autoFocus
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="command-results"
+              aria-activedescendant={
+                items[active] ? "cmd-" + active : undefined
+              }
+              name="command"
+              autoComplete="off"
               type="text"
               value={raw}
               onChange={(e) => setRaw(e.target.value)}
-              placeholder={t(
-                "Search title, author, ISBN, or type / for commands…",
-                "搜索书名、作者、ISBN，或输入 / 查看命令…",
-              )}
+              placeholder={
+                !connected
+                  ? t("Find a command…", "查找命令…")
+                  : t(
+                      "Search title, author, ISBN, or type / for commands…",
+                      "搜索书名、作者、ISBN，或输入 / 查看命令…",
+                    )
+              }
               aria-label={t("Search or command input", "搜索或命令输入")}
             />
           </div>
 
-          {!raw.trim().startsWith("/") && (
+          {connected && !raw.trim().startsWith("/") && (
             <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--line)] px-4 py-2">
               <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-soft)]">
                 {t("Format", "格式")}
@@ -310,7 +374,7 @@ export function CommandPalette() {
                 aria-pressed={format === ""}
                 onClick={() => setFormat("")}
               >
-                {t("All", "全部")}
+                {defaults.Format ? t("Default", "默认") : t("All", "全部")}
               </button>
               {QUICK_FORMATS.slice(0, 5).map((f) => (
                 <button
@@ -321,15 +385,18 @@ export function CommandPalette() {
                   aria-pressed={format === f}
                   onClick={() => setFormat(format === f ? "" : f)}
                 >
-                  <span className={`fmt-pill ${formatBadgeClass(f)}`}>
-                    {f.toUpperCase()}
-                  </span>
+                  {f.toUpperCase()}
                 </button>
               ))}
             </div>
           )}
 
-          <div className="palette-list" role="listbox">
+          <div
+            className="palette-list"
+            role="listbox"
+            aria-label={t("Results", "搜索结果")}
+            id="command-results"
+          >
             {items.length === 0 ? (
               <div className="px-3 py-6 text-center text-sm text-[var(--muted)]">
                 {t("No matching commands", "未找到匹配的命令")}
@@ -341,7 +408,9 @@ export function CommandPalette() {
                   <button
                     key={item.id}
                     type="button"
+                    id={"cmd-" + idx}
                     role="option"
+                    tabIndex={-1}
                     aria-selected={idx === active}
                     data-active={idx === active}
                     className="palette-item"

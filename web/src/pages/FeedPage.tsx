@@ -1,25 +1,16 @@
+import { CollectionError } from "../components/CollectionError";
+import { useBookSelection } from "../lib/useBookSelection";
+import { Illustration } from "@/components/Illustration";
+import { BooksSkeleton } from "../components/BooksSkeleton";
+import { ViewSwitch } from "../components/ViewSwitch";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import {
-  Activity,
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Flame,
-  Heart,
-  History,
-  LayoutGrid,
-  List,
-  Search,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { HardDrive, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   api,
   client,
   handle,
   isBookFavorited,
-  msg,
   toast,
   ui,
   useAPI,
@@ -29,7 +20,7 @@ import {
   type Feed,
   type Settings,
 } from "../api";
-import { formatBadgeClass } from "../lib/catalog";
+import { CollectionFilter } from "../components/CollectionFilter";
 import { BookCard } from "../components/BookCard";
 import { BookDetailModal } from "../components/BookDetailModal";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -47,16 +38,14 @@ export function FeedPage({
   const [sp, setSp] = useSearchParams();
   const page = Math.max(1, Number(sp.get("page") || "1") || 1);
 
-  const [selected, setSelected] = useState<Book>();
+  const [selected, setSelected] = useBookSelection();
   const [localFilter, setLocalFilter] = useState("");
   const [formatFilter, setFormatFilter] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Book>();
   const [deleting, setDeleting] = useState(false);
 
   const paged = feed === "favorites" || feed === "history";
-  const query = useAPI<Feed>(
-    "books/" + feed + "?page=" + (paged ? page : 1),
-  );
+  const query = useAPI<Feed>("books/" + feed + "?page=" + (paged ? page : 1));
   const favIDs = useFavoriteIDs(s.signedIn);
   const books = query.data?.books || [];
 
@@ -87,25 +76,6 @@ export function FeedPage({
     });
   }, [books, formatFilter, localFilter]);
 
-  async function toggleFav(book: Book, add: boolean) {
-    try {
-      await api("favorite/" + encodeURIComponent(book.id), { add });
-      toast(
-        add
-          ? t("Saved to favorites on this server", "已收藏到此服务器")
-          : t("Removed from favorites", "已取消收藏"),
-      );
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["favorites/ids"] }),
-        client.invalidateQueries({
-          predicate: (q) => String(q.queryKey[0]).startsWith("books/favorites"),
-        }),
-      ]);
-    } catch (e) {
-      handle(e);
-    }
-  }
-
   async function confirmDeleteHistory() {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -128,160 +98,123 @@ export function FeedPage({
     }
   }
 
-  const meta = {
-    popular: {
-      icon: Flame,
-      title: t("Popular", "热门图书"),
-      subtitle: t("Trending across Z-Library", "Z-Library 热门榜单"),
-    },
-    recommended: {
-      icon: Sparkles,
-      title: t("For you", "为你推荐"),
-      subtitle: t("Personalized recommendations", "个性化猜你喜欢"),
-    },
-    favorites: {
-      icon: Heart,
-      title: t("Favorites", "收藏"),
-      subtitle: t(
-        "Includes Z-Library favorites. Changes are saved only on this server.",
-        "包含 Z-Library 的收藏。添加和移除仅在此服务器生效。",
-      ),
-    },
-    history: {
-      icon: History,
-      title: t("Downloads", "下载历史"),
-      subtitle: t("Your Z-Library download history", "Z-Library 下载记录"),
-    },
+  const multiPage = paged && (query.data?.total_pages || 0) > 1;
+  const title = {
+    popular: t("Popular", "热门图书"),
+    recommended: t("For you", "为你推荐"),
+    favorites: t("Favorites", "收藏"),
+    history: t("Downloads", "下载历史"),
   }[feed];
-  const Icon = meta.icon;
 
   return (
     <>
       <div className="page-head">
         <div className="page-title">
-          <div className="page-icon">
-            <Icon size={19} aria-hidden="true" />
-          </div>
-          <div>
-            <h1>{meta.title}</h1>
-            <div className="page-sub">
-              {meta.subtitle}
-              {books.length > 0 && (
-                <span className="tabular">
-                  {" · "}
-                  {t(`${books.length} books`, `${books.length} 本图书`)}
-                </span>
-              )}
-            </div>
-          </div>
+          <h1>{title}</h1>
+          {query.data && (
+            <span role="status" className="collection-count tabular">
+              {formatFilter || localFilter
+                ? t(
+                    `${filtered.length} of ${books.length}`,
+                    `${filtered.length} / ${books.length} 本`,
+                  )
+                : t(
+                    `${books.length} ${books.length === 1 ? "book" : "books"}${multiPage ? " on this page" : ""}`,
+                    `${multiPage ? "本页 " : ""}${books.length} 本`,
+                  )}
+            </span>
+          )}
         </div>
-
-        <div className="switch">
-          {(["grid", "list"] as const).map((id, i) => (
-            <Button
-              key={id}
-              aria-label={id}
-              size="sm"
-              variant="ghost"
-              aria-pressed={view === id}
-              onClick={() => ui.setState({ view: id })}
-            >
-              {i ? (
-                <List size={16} aria-hidden="true" />
-              ) : (
-                <LayoutGrid size={16} aria-hidden="true" />
-              )}
-            </Button>
-          ))}
-        </div>
+        <ViewSwitch />
       </div>
-
-      {books.length > 0 && (
-        <div className="filter-toolbar">
-          <div className="filter-toolbar-row">
-            <div className="filter-search-box">
-              <Search size={15} aria-hidden="true" />
-              <input
-                type="text"
-                value={localFilter}
-                onChange={(e) => setLocalFilter(e.target.value)}
-                placeholder={t(
-                  "Filter loaded books by title or author…",
-                  "在当前列表中按书名或作者筛选…",
+      {feed === "favorites" && (
+        <div className="collection-note">
+          <span>
+            {query.data?.partial
+              ? t(
+                  "Z-Library is unavailable. Showing favorites saved on this server.",
+                  "暂时无法连接 Z-Library，仅显示保存在此服务器上的收藏。",
+                )
+              : t(
+                  "Includes Z-Library favorites. Changes are saved only on this server.",
+                  "包含 Z-Library 的收藏。添加和移除仅在此服务器生效。",
                 )}
-                aria-label={t("Filter current list", "筛选当前列表")}
-              />
-              {localFilter && (
-                <button
-                  type="button"
-                  className="clear-input-btn"
-                  aria-label={t("Clear filter", "清空筛选")}
-                  onClick={() => setLocalFilter("")}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            <div className="format-pills-scroll">
-              <button
-                type="button"
-                className="fmt-filter-pill"
-                aria-pressed={formatFilter === ""}
-                onClick={() => setFormatFilter("")}
-              >
-                <span>{t("All", "全部")}</span>
-                <span className="count">{books.length}</span>
-              </button>
-              {formatCounts.map(([ext, cnt]) => (
-                <button
-                  key={ext}
-                  type="button"
-                  className="fmt-filter-pill"
-                  aria-pressed={formatFilter === ext}
-                  onClick={() =>
-                    setFormatFilter(formatFilter === ext ? "" : ext)
-                  }
-                >
-                  <span
-                    translate="no"
-                    className={`fmt-pill ${formatBadgeClass(ext)}`}
-                  >
-                    {ext}
-                  </span>
-                  <span className="count">{cnt}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          </span>
+          {query.data?.partial && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={query.isFetching}
+              onClick={() => query.refetch()}
+            >
+              {t("Retry", "重试")}
+            </Button>
+          )}
+        </div>
+      )}
+      {feed === "history" && (
+        <div className="collection-note">
+          <span>
+            {t(
+              "This is your Z-Library download history. Server copies are stored separately.",
+              "这里显示 Z-Library 账号的下载记录。服务器副本单独保存。",
+            )}
+          </span>
+          <Link className="more" to="/files">
+            <HardDrive size={15} aria-hidden="true" />
+            {t("Saved copies", "已保存副本")}
+          </Link>
         </div>
       )}
 
+      {(query.isLoading || books.length > 0) && (
+        <CollectionFilter
+          label={t("Filter current list", "筛选当前列表")}
+          placeholder={
+            multiPage
+              ? t(
+                  "Filter this page by title or author…",
+                  "按书名或作者筛选本页…",
+                )
+              : t("Title or author…", "书名或作者…")
+          }
+          query={localFilter}
+          setQuery={setLocalFilter}
+          format={formatFilter}
+          setFormat={setFormatFilter}
+          counts={formatCounts}
+          total={books.length}
+          loading={query.isLoading}
+        />
+      )}
+
       {query.isLoading ? (
-        <div className="books">
-          {Array.from({ length: 12 }, (_, i) => (
-            <div className="cover animate-pulse" key={i} />
-          ))}
-        </div>
+        <BooksSkeleton view={view} />
       ) : query.error ? (
-        <div className="empty">
-          <p>{msg(query.error.message)}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => query.refetch()}>
-              {t("Retry", "重试")}
-            </Button>
-            <Button asChild variant="subtle">
-              <Link to="/doctor">
-                <Activity size={14} aria-hidden="true" />
-                {t("Check mirrors", "检测镜像")}
-              </Link>
-            </Button>
-          </div>
-        </div>
+        <CollectionError error={query.error} retry={() => query.refetch()} />
       ) : !filtered.length ? (
         <div className="empty">
-          <BookOpen aria-hidden="true" />
-          <p>{t("No books found", "暂无图书")}</p>
+          <Illustration name="books" />
+          <p>
+            {localFilter || formatFilter
+              ? multiPage
+                ? t("No matches on this page.", "本页没有符合条件的图书。")
+                : t(
+                    "No books match these filters.",
+                    "没有符合当前筛选条件的图书。",
+                  )
+              : feed === "favorites"
+                ? t(
+                    "Use the heart on a book to save it here.",
+                    "点击图书上的爱心，即可在这里找到它。",
+                  )
+                : feed === "history"
+                  ? t(
+                      "Books you download will appear here.",
+                      "下载过的图书会出现在这里。",
+                    )
+                  : t("No books found", "暂无图书")}
+          </p>
           {(localFilter || formatFilter) && (
             <Button
               variant="outline"
@@ -307,10 +240,7 @@ export function FeedPage({
                 feed === "favorites",
               )}
               onOpen={setSelected}
-              onToggleFavorite={toggleFav}
-              onDeleteHistory={
-                feed === "history" ? setDeleteTarget : undefined
-              }
+              onDeleteHistory={feed === "history" ? setDeleteTarget : undefined}
             />
           ))}
         </div>
@@ -326,7 +256,7 @@ export function FeedPage({
             onClick={() => setSp({ page: String(page - 1) })}
           >
             <ChevronLeft size={16} aria-hidden="true" />
-            {t("Prev", "上一页")}
+            {t("Previous", "上一页")}
           </Button>
           <span className="tabular text-sm text-[var(--muted)]">
             {page} / {query.data?.total_pages || page}
@@ -350,9 +280,7 @@ export function FeedPage({
           s={s}
           saved={feed === "favorites"}
           close={() => setSelected(undefined)}
-          onDeleteHistory={
-            feed === "history" ? setDeleteTarget : undefined
-          }
+          onDeleteHistory={feed === "history" ? setDeleteTarget : undefined}
         />
       )}
 

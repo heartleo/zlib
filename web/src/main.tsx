@@ -1,42 +1,45 @@
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type FormEvent,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
-  BrowserRouter,
-  Link,
+  createBrowserRouter,
+  RouterProvider,
   NavLink,
   Navigate,
   Route,
   Routes,
   useLocation,
-  useNavigate,
 } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   Activity,
+  ChartNoAxesCombined,
   AlertCircle,
   ArrowRight,
-  BookOpen,
+  X,
   CheckCircle2,
   Compass,
   Eye,
   EyeOff,
   Flame,
-  FolderOpen,
   Globe2,
   Heart,
   History,
   LoaderCircle,
   LogOut,
   Menu,
-  Monitor,
-  Moon,
   PanelLeft,
-  Rss,
+  CircleHelp,
   Search,
-  Settings2,
+  Settings as SettingsIcon,
   Sparkles,
-  Sun,
-  UserRound,
+  Command,
 } from "lucide-react";
 import {
   api,
@@ -44,7 +47,6 @@ import {
   handle,
   language,
   msg,
-  pushRecentSearch,
   ui,
   useAPI,
   useT,
@@ -53,31 +55,43 @@ import {
   type Session,
   type Settings,
 } from "./api";
+import * as Dialog from "@radix-ui/react-dialog";
+import mark from "./mark.svg?no-inline";
+import { Illustration } from "./components/Illustration";
 import { Artwork } from "./components/Artwork";
+import { DraftGuard } from "./components/DraftGuard";
+import { ThemeButton } from "./components/ThemeButton";
+import { HelpDialog } from "./components/HelpDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { Button } from "./components/ui/button";
-import { Dashboard } from "./pages/Dashboard";
+import { Discover } from "./pages/Discover";
 import { FeedPage } from "./pages/FeedPage";
-import { FilesPage } from "./pages/FilesPage";
-import { Account, Doctor, Preferences } from "./pages/Preferences";
-import { SearchPage } from "./pages/SearchPage";
 import "./style.css";
+
+const commandKeys = /Mac|iPhone|iPad/.test(navigator.platform)
+  ? "⌘ K"
+  : "Ctrl K";
+const FilesPage = lazy(() => import("./pages/FilesPage"));
+const Doctor = lazy(() => import("./pages/Doctor"));
+const Preferences = lazy(() => import("./pages/Preferences"));
+const SearchPage = lazy(() => import("./pages/SearchPage"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
 
 function Brand() {
   return (
     <div className="brand" translate="no">
-      <span>
-        <BookOpen size={20} strokeWidth={2.2} aria-hidden="true" />
-      </span>
+      <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
+        <use href={mark + "#logo"} />
+      </svg>
       <strong>zlib</strong>
     </div>
   );
 }
 
-function Theme() {
-  const { locale, theme } = ui();
+function SignInControls() {
+  const locale = ui((state) => state.locale);
   const t = useT();
-  const Icon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
+
   return (
     <div className="flex items-center gap-1">
       <Button
@@ -88,24 +102,7 @@ function Theme() {
         <Globe2 size={16} aria-hidden="true" />
         {t("中文", "EN")}
       </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={t("Change theme", "切换主题")}
-        title={theme}
-        onClick={() =>
-          ui.setState({
-            theme:
-              theme === "light"
-                ? "dark"
-                : theme === "dark"
-                  ? "system"
-                  : "light",
-          })
-        }
-      >
-        <Icon size={17} aria-hidden="true" />
-      </Button>
+      <ThemeButton />
     </div>
   );
 }
@@ -125,6 +122,7 @@ function SignIn({ setup }: { setup: boolean }) {
       await client.invalidateQueries({ queryKey: ["session"] });
     } catch (err) {
       setError((err as Error).message);
+      document.querySelector<HTMLInputElement>('[name="Password"]')?.focus();
     } finally {
       setBusy(false);
     }
@@ -134,13 +132,13 @@ function SignIn({ setup }: { setup: boolean }) {
     <div className="gate">
       <div className="gate-card">
         <aside>
-          <Artwork />
+          <Artwork login />
           <Brand />
         </aside>
         <section>
           <header>
             <Brand />
-            <Theme />
+            <SignInControls />
           </header>
           <form onSubmit={submit}>
             <h1>
@@ -164,7 +162,7 @@ function SignIn({ setup }: { setup: boolean }) {
                 {t("Setup token", "初始化令牌")}
                 <input
                   name="Token"
-                  autoFocus
+                  autoFocus={matchMedia("(pointer:fine)").matches}
                   required
                   spellCheck={false}
                   autoComplete="off"
@@ -186,8 +184,12 @@ function SignIn({ setup }: { setup: boolean }) {
               <div className="relative">
                 <input
                   name="Password"
+                  aria-invalid={
+                    error === "invalid_login" || error === "password_length"
+                  }
+                  aria-describedby={error ? "signin-error" : undefined}
                   type={show ? "text" : "password"}
-                  autoFocus={!setup}
+                  autoFocus={!setup && matchMedia("(pointer:fine)").matches}
                   required
                   minLength={setup ? 12 : 1}
                   autoComplete={setup ? "new-password" : "current-password"}
@@ -211,16 +213,20 @@ function SignIn({ setup }: { setup: boolean }) {
                 </button>
               </div>
             </label>
-            {error && <p role="alert">{msg(error)}</p>}
+            {error && (
+              <p role="alert" id="signin-error">
+                {msg(error)}
+              </p>
+            )}
             <Button disabled={busy}>
               {busy ? (
                 <LoaderCircle className="animate-spin" aria-hidden="true" />
               ) : setup ? (
-                t("Continue", "继续")
+                t("Create admin password", "创建管理密码")
               ) : (
                 t("Sign in", "登录")
               )}
-              <ArrowRight size={17} aria-hidden="true" />
+              <ArrowRight data-icon="inline-end" aria-hidden="true" />
             </Button>
           </form>
         </section>
@@ -231,28 +237,56 @@ function SignIn({ setup }: { setup: boolean }) {
 
 function Library({ s }: { s: Settings }) {
   const t = useT();
-  const nav = useNavigate();
+
   const loc = useLocation();
-  const { collapsed, mobile } = ui();
+  const page = new URLSearchParams(loc.search).get("page");
+  const collapsed = ui((state) => state.collapsed);
+  const mobile = ui((state) => state.mobile);
+  const [help, setHelp] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(
+    () => writeStorage("zlib_rail", collapsed ? "closed" : "open"),
+    [collapsed],
+  );
   const profile = useAPI<Profile>("profile", s.signedIn);
   const p = profile.data;
-  const [q, setQ] = useState("");
 
   useEffect(() => {
     ui.setState({ mobile: false });
-    setQ(new URLSearchParams(loc.search).get("q") || "");
   }, [loc]);
 
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [loc.pathname, page]);
+
   useEffect(() => {
+    const desktop = matchMedia("(min-width: 861px)");
+    function closeMenu() {
+      ui.setState({ mobile: false });
+    }
     function onKey(e: KeyboardEvent) {
+      if (
+        ui.getState().mobile ||
+        (!ui.getState().paletteOpen &&
+          document.querySelector('[role="dialog"]'))
+      )
+        return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         ui.setState({ paletteOpen: !ui.getState().paletteOpen });
         return;
       }
-      if (e.key === "/") {
+      if (
+        (e.key === "/" || e.key === "?") &&
+        !e.isComposing &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.defaultPrevented
+      ) {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (
+          (e.target as HTMLElement | null)?.isContentEditable ||
           tag === "INPUT" ||
           tag === "TEXTAREA" ||
           tag === "SELECT" ||
@@ -261,11 +295,16 @@ function Library({ s }: { s: Settings }) {
           return;
         }
         e.preventDefault();
-        ui.setState({ paletteOpen: true });
+        if (e.key === "?") setHelp(true);
+        else ui.setState({ paletteOpen: true });
       }
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    desktop.addEventListener("change", closeMenu);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      desktop.removeEventListener("change", closeMenu);
+    };
   }, []);
 
   const groups = [
@@ -281,113 +320,84 @@ function Library({ s }: { s: Settings }) {
     {
       title: t("Library", "书库"),
       items: [
+        ["/dashboard", ChartNoAxesCombined, t("Dashboard", "仪表盘")],
         ["/favorites", Heart, t("Favorites", "收藏")],
         ["/history", History, t("Downloads", "下载历史")],
-        ["/files", FolderOpen, t("Server files", "服务器文件")],
       ] as const,
     },
     {
       title: t("System", "系统"),
       items: [
-        ["/settings/opds", Rss, "OPDS"],
+        ["/settings", SettingsIcon, t("Settings", "设置")],
         ["/doctor", Activity, t("Diagnostics", "网络诊断")],
-        ["/settings/account", Settings2, t("Settings", "设置")],
       ] as const,
     },
   ];
 
+  function signOut() {
+    ui.setState({ mobile: false });
+    if (ui.getState().drafts) setLeaving(true);
+    else logout().catch(handle);
+  }
+
   async function logout() {
+    setLeaving(false);
     await api("session/logout", {});
     client.clear();
     location.assign("/");
   }
 
-  const quotaPct = p?.quota_known
-    ? Math.min(
-        100,
-        Math.max(
-          0,
-          Math.round((p.daily_remaining / Math.max(1, p.daily_allowed)) * 100),
-        ),
-      )
-    : 0;
+  const activePage = groups
+    .flatMap((group) => [...group.items])
+    .find(
+      ([path]) =>
+        path === loc.pathname ||
+        (path === "/settings" && loc.pathname.startsWith("/settings/")),
+    )?.[2];
+  useEffect(() => {
+    const title =
+      loc.pathname === "/files"
+        ? t("Server library", "服务器书库")
+        : (activePage ?? t("Library", "书库"));
+    document.title = title + " · zlib";
+  }, [activePage, loc.pathname, t]);
+
+  const navigation = (s.signedIn ? groups : groups.slice(-1)).map((group) => (
+    <div className="rail-group" key={group.title}>
+      <div className="rail-group-label">{group.title}</div>
+      <nav aria-label={group.title}>
+        {group.items.map(([path, Icon, label]) => (
+          <NavLink
+            aria-label={label}
+            key={path}
+            title={label}
+            to={path}
+            end={path === "/"}
+          >
+            <Icon size={17} aria-hidden="true" />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
+    </div>
+  ));
+  const railLinks = (
+    <>
+      <div className="rail-pages">{navigation.slice(0, -1)}</div>
+      {navigation.at(-1)}
+    </>
+  );
 
   return (
-    <div
-      className={
-        "shell " + (collapsed ? "compact " : "") + (mobile ? "mobile" : "")
-      }
-    >
+    <div className={collapsed ? "shell compact" : "shell"}>
       <a className="skip-link" href="#main-content">
         {t("Skip to content", "跳到正文")}
       </a>
-      <div className="shell-aurora" aria-hidden="true" />
-      {mobile && (
-        <button
-          type="button"
-          className="scrim rail-scrim"
-          aria-label={t("Close navigation", "关闭导航")}
-          onClick={() => ui.setState({ mobile: false })}
-        />
-      )}
-
-      <aside className="rail">
+      <aside className="rail desktop">
         <div className="rail-top">
           <Brand />
         </div>
-
-        <button
-          type="button"
-          className="rail-search-btn"
-          aria-label={t("Open quick search and commands", "打开快速搜索与命令")}
-          onClick={() => ui.setState({ paletteOpen: true })}
-        >
-          <span className="flex items-center gap-2">
-            <Search size={15} aria-hidden="true" />
-            <span>{t("Quick search", "快速搜索")}</span>
-          </span>
-          <span className="kbd" translate="no">
-            ⌘K
-          </span>
-        </button>
-
-        {groups.map((group) => (
-          <div className="rail-group" key={group.title}>
-            <div className="rail-group-label">{group.title}</div>
-            <nav aria-label={group.title}>
-              {group.items.map(([path, Icon, label]) => (
-                <NavLink key={path} title={label} to={path} end={path === "/"}>
-                  <Icon size={17} aria-hidden="true" />
-                  <span>{label}</span>
-                </NavLink>
-              ))}
-            </nav>
-          </div>
-        ))}
-
-        <Link className="account" to="/settings/account">
-          <div className="avatar">
-            <UserRound size={17} aria-hidden="true" />
-          </div>
-          <div className="account-meta">
-            <span>{p?.name || p?.email || t("My account", "我的账号")}</span>
-            <small className="tabular">
-              {p?.quota_known
-                ? t(
-                    `${p.daily_remaining} of ${p.daily_allowed} left today`,
-                    `今日剩余 ${p.daily_remaining} / ${p.daily_allowed}`,
-                  )
-                : s.signedIn
-                  ? "Z-Library"
-                  : t("Connect Z-Library", "连接 Z-Library")}
-            </small>
-            {p?.quota_known && (
-              <div className="quota-mini" aria-hidden="true">
-                <span style={{ width: `${quotaPct}%` }} />
-              </div>
-            )}
-          </div>
-        </Link>
+        {railLinks}
       </aside>
 
       <main>
@@ -396,154 +406,327 @@ function Library({ s }: { s: Settings }) {
             className="desktop"
             size="icon"
             variant="ghost"
+            aria-expanded={!collapsed}
+            title={t("Toggle sidebar", "切换侧栏")}
             aria-label={t("Toggle sidebar", "切换侧栏")}
             onClick={() => ui.setState({ collapsed: !collapsed })}
           >
             <PanelLeft size={18} aria-hidden="true" />
           </Button>
-          <Button
-            className="phone"
-            size="icon"
-            variant="ghost"
-            aria-label={t("Menu", "菜单")}
-            onClick={() => ui.setState({ mobile: true })}
+          <Dialog.Root
+            open={mobile}
+            onOpenChange={(mobile) => ui.setState({ mobile })}
           >
-            <Menu size={19} aria-hidden="true" />
-          </Button>
-
-          <form
-            className="search"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const clean = q.trim();
-              if (clean) {
-                pushRecentSearch(clean);
-                nav("/search?q=" + encodeURIComponent(clean));
-              } else {
-                nav("/search");
-              }
+            <Dialog.Trigger asChild>
+              <Button
+                className="phone"
+                size="icon"
+                variant="ghost"
+                aria-label={t("Menu", "菜单")}
+              >
+                <Menu size={20} aria-hidden="true" />
+              </Button>
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay className="scrim rail-scrim" />
+              <Dialog.Content
+                className="rail drawer"
+                aria-describedby={undefined}
+              >
+                <Dialog.Title className="sr-only">
+                  {t("Menu", "菜单")}
+                </Dialog.Title>
+                <div className="rail-top">
+                  <Brand />
+                  <Dialog.Close asChild>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={t("Close navigation", "关闭导航")}
+                    >
+                      <X size={20} />
+                    </Button>
+                  </Dialog.Close>
+                </div>
+                {railLinks}
+                <Button
+                  className="drawer-signout"
+                  variant="ghost"
+                  onClick={signOut}
+                >
+                  <LogOut size={17} aria-hidden="true" />
+                  {t("Sign out", "退出管理端")}
+                </Button>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+          <div className="phone">
+            <Brand />
+          </div>
+          <button
+            type="button"
+            className="command-trigger"
+            aria-haspopup="dialog"
+            title={t("Open quick search and commands", "打开快速搜索与命令")}
+            aria-label={t("Commands", "命令面板") + " " + commandKeys}
+            aria-keyshortcuts="Control+k Meta+k /"
+            onClick={(event) => {
+              // WebKit leaves pointer-activated buttons unfocused.
+              event.currentTarget.focus({ preventScroll: true });
+              ui.setState({ paletteOpen: true });
             }}
           >
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={t(
-                "Search title, author or ISBN…",
-                "搜索书名、作者或 ISBN…",
-              )}
-              aria-label={t("Search", "搜索")}
-            />
-            <span className="toolbar-kbd" translate="no">
-              /
-            </span>
-          </form>
-
-          <Theme />
+            <Command size={17} aria-hidden="true" />
+            <span>{t("Commands", "命令面板")}</span>
+            <kbd className="toolbar-kbd">{commandKeys}</kbd>
+          </button>
+          {p?.quota_known && (
+            <div
+              className="quota-status tabular"
+              title={t("Daily downloads remaining", "今日剩余下载次数")}
+            >
+              <svg
+                className="quota-gauge"
+                width="19"
+                height="19"
+                viewBox="0 0 20 20"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="7"
+                  stroke="var(--line-strong)"
+                  strokeWidth="3"
+                />
+                <circle
+                  cx="10"
+                  cy="10"
+                  r="7"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  transform="rotate(-90 10 10)"
+                  pathLength="100"
+                  strokeDasharray={`${Math.min(100, Math.max(0, (100 * p.daily_remaining) / Math.max(1, p.daily_allowed)))} 100`}
+                />
+              </svg>
+              <span className="desktop">
+                {t(
+                  `${p.daily_remaining} of ${p.daily_allowed} downloads left today`,
+                  `今日剩余下载次数 ${p.daily_remaining} / ${p.daily_allowed}`,
+                )}
+              </span>
+              <span
+                className="phone"
+                aria-label={t("Daily downloads remaining", "今日剩余下载次数")}
+              >
+                {p.daily_remaining}/{p.daily_allowed}
+              </span>
+            </div>
+          )}
+          <ThemeButton signedIn />
           <Button
+            size="icon"
+            variant="ghost"
+            aria-label={t("Help", "使用帮助")}
+            title={t("Help (?)", "使用帮助 (?)")}
+            aria-haspopup="dialog"
+            aria-keyshortcuts="?"
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              setHelp(true);
+            }}
+          >
+            <CircleHelp size={18} aria-hidden="true" />
+          </Button>
+          <Button
+            className="desktop"
             size="icon"
             variant="ghost"
             aria-label={t("Sign out", "退出管理端")}
             title={t("Sign out", "退出管理端")}
-            onClick={() => logout().catch(handle)}
+            onClick={signOut}
           >
             <LogOut size={17} aria-hidden="true" />
           </Button>
         </header>
 
         <div className="content" id="main-content" tabIndex={-1}>
-          <Routes>
-            <Route
-              path="/settings/:tab"
-              element={<Preferences s={s} profile={p} />}
-            />
-            <Route path="/profile" element={<Navigate to="/settings/account" replace />} />
-            <Route path="/doctor" element={<Doctor s={s} />} />
-            <Route
-              path="*"
-              element={
-                !s.signedIn ? (
-                  <div className="connect">
-                    <Account s={s} />
-                  </div>
-                ) : (
-                  <Routes>
-                    <Route path="/" element={<Dashboard s={s} profile={p} />} />
-                    <Route path="/search" element={<SearchPage s={s} />} />
+          <Suspense
+            fallback={
+              <div className="page-loading" role="status">
+                <LoaderCircle
+                  size={20}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+                {t("Loading…", "加载中…")}
+              </div>
+            }
+          >
+            <Routes>
+              {["/settings", "/config", "/profile"].map((path) => (
+                <Route
+                  key={path}
+                  path={path}
+                  element={<Navigate to="/settings/account" replace />}
+                />
+              ))}
+              <Route
+                path="/config/:tab"
+                element={
+                  <Navigate
+                    to={
+                      loc.pathname.replace(/^\/config\//i, "/settings/") +
+                      loc.search
+                    }
+                    replace
+                  />
+                }
+              />
+              <Route
+                path="/settings/:tab"
+                element={<Preferences s={s} profile={p} />}
+              />
+              <Route path="/files" element={<FilesPage s={s} />} />
+              <Route path="/doctor" element={<Doctor s={s} />} />
+              {s.signedIn ? (
+                <>
+                  <Route path="/" element={<Discover s={s} profile={p} />} />
+                  <Route path="/dashboard" element={<Dashboard s={s} />} />
+                  <Route path="/search" element={<SearchPage s={s} />} />
+                  {(
+                    ["popular", "recommended", "favorites", "history"] as const
+                  ).map((feed) => (
                     <Route
-                      path="/popular"
-                      element={<FeedPage feed="popular" s={s} />}
+                      key={feed}
+                      path={"/" + feed}
+                      element={<FeedPage key={feed} feed={feed} s={s} />}
                     />
-                    <Route
-                      path="/recommended"
-                      element={<FeedPage feed="recommended" s={s} />}
-                    />
-                    <Route
-                      path="/favorites"
-                      element={<FeedPage feed="favorites" s={s} />}
-                    />
-                    <Route
-                      path="/history"
-                      element={<FeedPage feed="history" s={s} />}
-                    />
-                    <Route path="/files" element={<FilesPage />} />
-                    <Route path="*" element={<Dashboard s={s} profile={p} />} />
-                  </Routes>
-                )
-              }
-            />
-          </Routes>
+                  ))}
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </>
+              ) : (
+                <Route
+                  path="*"
+                  element={<Navigate to="/settings/account" replace />}
+                />
+              )}
+            </Routes>
+          </Suspense>
         </div>
       </main>
 
-      <CommandPalette />
+      <CommandPalette defaults={s.options} connected={s.signedIn} />
+      {help && <HelpDialog close={() => setHelp(false)} />}
+      <DraftGuard
+        signingOut={leaving}
+        stay={() => setLeaving(false)}
+        confirmLogout={() => logout().catch(handle)}
+      />
     </div>
   );
 }
 
+function LoadError({ page = false }: { page?: boolean }) {
+  const t = useT();
+  return (
+    <main className="gate bootstrap-error">
+      <section className="panel">
+        <Illustration name="network" />
+        <h1>
+          {page
+            ? t("Page unavailable", "页面加载失败")
+            : t("Can’t reach the server", "无法连接到服务器")}
+        </h1>
+        <p role="alert">
+          {page
+            ? t(
+                "Reload to get the latest version of this page.",
+                "请刷新页面，加载最新版本。",
+              )
+            : t(
+                "Check the server address and your connection, then try again.",
+                "请确认服务地址和网络连接正常，然后重试。",
+              )}
+        </p>
+        <Button onClick={() => location.reload()}>{t("Retry", "重试")}</Button>
+      </section>
+    </main>
+  );
+}
+
 function App() {
+  const t = useT();
   const session = useAPI<Session>("session");
   const settings = useAPI<Settings>(
     "settings",
     Boolean(session.data?.authenticated),
   );
-  const { notice, error, locale, theme } = ui();
+  const {
+    notice,
+    error,
+    locale,
+    theme,
+    palette,
+    previewTheme,
+    previewPalette,
+  } = ui();
+  const options = settings.data?.options;
+
+  useLayoutEffect(() => {
+    if (options)
+      ui.setState({
+        locale: options.Locale,
+        theme: options.Theme,
+        palette: options.Palette || "teal",
+      });
+  }, [options]);
+  useLayoutEffect(() => {
+    if (options?.View) ui.setState({ view: options.View });
+  }, [options?.View]);
 
   useEffect(() => {
-    const p = settings.data?.options;
-    if (p) ui.setState({ locale: p.Locale, theme: p.Theme, view: p.View });
-  }, [settings.data?.options]);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.lang = language(locale) ? "zh-CN" : "en";
     writeStorage("theme", theme);
+    writeStorage("palette", palette);
     writeStorage("locale", locale);
+  }, [locale, theme, palette]);
 
-    const dark =
-      theme === "dark" ||
-      (theme === "system" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#06091a" : "#f3f6fb");
-  }, [locale, theme]);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = previewTheme ?? theme;
+    document.documentElement.dataset.palette = previewPalette ?? palette;
+    document.documentElement.lang = language(locale) ? "zh-CN" : "en";
 
-  if (session.isError || settings.isError) {
-    return (
-      <div className="gate">
-        <Button onClick={() => location.reload()}>
-          {language(locale) ? "重试" : "Retry"}
-        </Button>
-      </div>
-    );
+    const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+    function updateChrome() {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      meta?.setAttribute(
+        "content",
+        getComputedStyle(document.body).backgroundColor,
+      );
+    }
+    updateChrome();
+    scheme.addEventListener("change", updateChrome);
+    return () => scheme.removeEventListener("change", updateChrome);
+  }, [locale, theme, palette, previewTheme, previewPalette]);
+
+  if (
+    (!session.data && session.isError) ||
+    (!settings.data && settings.isError)
+  ) {
+    return <LoadError />;
   }
 
   return (
     <>
       {!session.data || (session.data.authenticated && !settings.data) ? (
-        <div className="gate">
+        <div
+          className="gate"
+          role="status"
+          aria-label={t("Opening library", "正在打开书库")}
+        >
           <LoaderCircle className="animate-spin" aria-hidden="true" />
         </div>
       ) : session.data.authenticated && settings.data ? (
@@ -565,10 +748,12 @@ function App() {
   );
 }
 
+const router = createBrowserRouter([
+  { path: "*", element: <App />, errorElement: <LoadError page /> },
+]);
+
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={client}>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <RouterProvider router={router} />
   </QueryClientProvider>,
 );

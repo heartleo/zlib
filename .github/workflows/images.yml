@@ -1,0 +1,208 @@
+name: Container Images
+
+on:
+  release:
+    types: [published]
+  # Retry the published tag itself, so both attestations use the same ref.
+  workflow_dispatch:
+
+permissions: {}
+
+# A retry for a tag cannot race the original run's version write.
+concurrency:
+  group: container-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      # release.yml verifies main and ci-ok, then signs the draft's checksums.
+      # Authenticate that exact tag and commit before running checkout code.
+      - name: Verify the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/tags/* || ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+            echo "::error::Run Container Images on a published vX.Y.Z or vX.Y.Z-rc.1 tag. See docs/container-release.md."
+            exit 1
+          fi
+          if ! commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha); then
+            echo "::error::Cannot resolve the release tag. Confirm it still exists before retrying."
+            exit 1
+          fi
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::The tag moved. Check the signed release commit and publish a new tag."
+            exit 1
+          fi
+          if ! gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --pattern checksums.txt --dir "$RUNNER_TEMP" ||
+            ! gh attestation verify "$RUNNER_TEMP/checksums.txt" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"; then
+            echo "::error::Check that Release finished signing checksums.txt for this exact tag and commit before retrying."
+            exit 1
+          fi
+
+  images:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      image: ${{ steps.release.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+      version: ${{ steps.release.outputs.version }}
+      latest: ${{ steps.version.outputs.latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the published release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: node scripts/image-release.mjs release
+
+      # Leave the index untagged until it passes checks and has provenance.
+      - name: Build and verify the GHCR index
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --output "type=registry,name=$IMAGE,push-by-digest=true" \
+            --metadata-file "$RUNNER_TEMP/image.json" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
+            --build-arg VERSION="$GITHUB_REF_NAME" .
+          digest=$(jq -r '."containerimage.digest" // empty' "$RUNNER_TEMP/image.json")
+          node scripts/image-release.mjs check "$IMAGE" "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Test the release binary and embedded UI by digest
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker run --rm "$IMAGE" version | grep -Fx "zlib version $GITHUB_REF_NAME"
+          sh scripts/docker-smoke.sh "$IMAGE"
+
+      # A native CI build does not exercise the cross-compiled release artifact.
+      - name: Verify the arm64 binary in the release index
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          id=$(docker create --platform linux/arm64 --pull always "$IMAGE")
+          trap 'docker rm "$id" >/dev/null' EXIT
+          docker cp "$id:/zlib" "$RUNNER_TEMP/zlib-arm64"
+          if ! LC_ALL=C readelf -h "$RUNNER_TEMP/zlib-arm64" | grep -Eq '^[[:space:]]*Machine:[[:space:]]*AArch64[[:space:]]*$'; then
+            echo "::error::Expected an AArch64 ELF binary. Check TARGETARCH in the Docker build."
+            exit 1
+          fi
+
+      - name: Attest the verified GHCR index
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.release.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+
+      - name: Publish the version and check eligibility for latest
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ steps.release.outputs.version }}
+          STABLE: ${{ steps.release.outputs.stable }}
+        run: node scripts/image-release.mjs version "$IMAGE" "$DIGEST"
+
+  promote:
+    needs: images
+    if: needs.images.outputs.latest == 'true'
+    runs-on: ubuntu-24.04
+    outputs:
+      promoted: ${{ steps.ghcr.outputs.promoted }}
+    concurrency:
+      group: container-latest
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.images.outputs.version }}
+      DIGEST: ${{ needs.images.outputs.digest }}
+      STABLE: ${{ needs.images.outputs.latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Promote the current stable release on GHCR
+        id: ghcr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ needs.images.outputs.image }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          node scripts/image-release.mjs promote "$IMAGE" "$DIGEST"
+
+  mirror:
+    # A mirror outage must never delay or prevent a GHCR promotion.
+    needs: [images, promote]
+    if: ${{ !cancelled() && needs.images.result == 'success' && (needs.promote.result == 'success' || needs.images.outputs.latest == 'false') }}
+    concurrency:
+      group: container-mirror-${{ needs.promote.outputs.promoted == 'true' && 'latest' || github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Mirror the same index to Docker Hub when configured
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          STABLE: ${{ needs.promote.outputs.promoted || 'false' }}
+          VERSION: ${{ needs.images.outputs.version }}
+          DIGEST: ${{ needs.images.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$HUB_USER" && -z "$HUB_TOKEN" ]]; then
+            echo "Docker Hub is disabled." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ -z "$HUB_USER" || -z "$HUB_TOKEN" ]]; then
+            echo "::error::Set both Docker Hub secrets or remove both to disable mirroring."
+            exit 1
+          fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$HUB_TOKEN" | docker login -u "$HUB_USER" --password-stdin
+          unset HUB_TOKEN
+          image="docker.io/$HUB_USER/zlib"
+          node scripts/image-release.mjs mirror "$image" "$DIGEST"
+          if [[ "$STABLE" == true ]]; then
+            node scripts/image-release.mjs promote "$image" "$DIGEST"
+          fi
