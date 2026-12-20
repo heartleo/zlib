@@ -69,6 +69,13 @@ jobs:
       - name: Go version
         run: go version
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Build embedded web UI
+        working-directory: web
+        run: npm ci && npm run build
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -80,8 +87,8 @@ jobs:
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           WINGET_GITHUB_TOKEN: ${{ secrets.WINGET_GITHUB_TOKEN }}
 
-      # Signed build provenance ties every archive, MCP bundle and checksums.txt
-      # to this workflow run and commit; `gh attestation verify` checks it.
+      # After the maintainer publishes the draft, images.yml checks this
+      # provenance for checksums.txt against the exact release tag and commit.
       - name: Attest release artifacts
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

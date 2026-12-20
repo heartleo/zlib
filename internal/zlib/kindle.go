@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -295,13 +296,15 @@ func (c *idleTimeoutConn) Write(b []byte) (int, error) {
 	return c.Conn.Write(b)
 }
 
+// KindleFormats lists the file extensions accepted by Send to Kindle.
+var KindleFormats = []string{".epub", ".pdf", ".txt", ".doc", ".docx", ".html", ".htm", ".rtf", ".jpg", ".jpeg", ".png", ".bmp", ".gif"}
+
 func validateKindleAttachment(filePath string, cfg KindleConfig) error {
 	ext := strings.ToLower(filepath.Ext(filePath))
-	switch ext {
-	case ".epub", ".pdf", ".txt", ".doc", ".docx", ".html", ".htm", ".rtf", ".jpg", ".jpeg", ".png", ".bmp", ".gif":
-	case "":
+	if ext == "" {
 		return fmt.Errorf("send to kindle failed: file has no extension")
-	default:
+	}
+	if !slices.Contains(KindleFormats, ext) {
 		return fmt.Errorf("send to kindle failed: unsupported Send-to-Kindle file type %s", ext)
 	}
 

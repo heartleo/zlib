@@ -90,6 +90,17 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build web UI and test the embedded server
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
+
       - name: Build
         run: go build ./...
 
@@ -97,6 +108,26 @@ jobs:
         uses: ./.github/actions/save-go-cache
         with:
           key: ${{ steps.go.outputs.cache-primary-key }}
+
+  # A cross-build alone would miss an image containing the wrong binary.
+  container:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Smoke-test the container with fresh Compose volumes
+        run: |
+          set -euo pipefail
+          docker build --build-arg VERSION=v0.0.0-ci -t zlib:smoke .
+          docker run --rm zlib:smoke version | grep -Fx 'zlib version v0.0.0-ci'
+          sh scripts/docker-smoke.sh zlib:smoke
 
   # Type-check every release target, including build-tagged files and tests;
   # scripts/check.sh runs the same loop before each commit. One job per OS
@@ -193,7 +224,7 @@ jobs:
   # succeeded too.
   ci-ok:
     if: always()
-    needs: [changes, checks, build, vet, test, govulncheck]
+    needs: [changes, checks, build, container, vet, test, govulncheck]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job's result
@@ -203,7 +234,7 @@ jobs:
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           required="changes checks"
-          if [ "$GO" != "false" ]; then required="$required build vet test govulncheck"; fi
+          if [ "$GO" != "false" ]; then required="$required build container vet test govulncheck"; fi
           failed=""
           for job in $required; do
             result=$(echo "$NEEDS" | jq -r --arg job "$job" '.[$job].result')

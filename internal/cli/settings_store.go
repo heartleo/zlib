@@ -41,8 +41,11 @@ func isSecretSetting(key string) bool { return key == googleBooksKeyEnv || key =
 var settingsEnvironment map[string]string
 
 // settingEnvNames is every name the settings read: the keys plus the
-// Google Books key alias, which has no row of its own.
-func settingEnvNames() []string { return append(slices.Clone(settingKeys), googleBooksKeyAliasEnv) }
+// Google Books key alias and the Kindle delivery environment.
+func settingEnvNames() []string {
+	return append(slices.Clone(settingKeys), googleBooksKeyAliasEnv, kindleSMTPPasswordEnv,
+		"ZLIB_KINDLE_TO", "ZLIB_KINDLE_FROM", "ZLIB_SMTP_HOST", "ZLIB_SMTP_PORT", "ZLIB_SMTP_SECURITY")
+}
 
 func captureSettingsEnvironment() {
 	settingsEnvironment = make(map[string]string)
@@ -203,7 +206,40 @@ func displaySetting(key, value string) string {
 	return bookCell(value)
 }
 
+// Only the local CLI can expand a directory and inspect the host filesystem.
 func validateSetting(key, value string) (string, error) {
+	if key != downloadDirEnvVar {
+		return validateNonPathSetting(key, value)
+	}
+	if strings.ContainsAny(value, "\r\n\x00") {
+		return "", fmt.Errorf("enter a single-line value")
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	path, err := expandTilde(value)
+	if err != nil {
+		return "", err
+	}
+	path, err = filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("directory does not exist")
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("choose a directory")
+	}
+	return path, nil
+}
+
+func validateNonPathSetting(key, value string) (string, error) {
+	if key == downloadDirEnvVar {
+		return "", fmt.Errorf("download directory requires local configuration")
+	}
 	if strings.ContainsAny(value, "\r\n\x00") {
 		return "", fmt.Errorf("enter a single-line value")
 	}
@@ -250,23 +286,6 @@ func validateSetting(key, value string) (string, error) {
 			return "", err
 		}
 		return strconv.Itoa(n), nil
-	case downloadDirEnvVar:
-		path, err := expandTilde(value)
-		if err != nil {
-			return "", err
-		}
-		path, err = filepath.Abs(path)
-		if err != nil {
-			return "", err
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return "", fmt.Errorf("directory does not exist")
-		}
-		if !info.IsDir() {
-			return "", fmt.Errorf("choose a directory")
-		}
-		value = path
 	case zlib.EnvRetries:
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 0 {
@@ -289,11 +308,23 @@ func validateSetting(key, value string) (string, error) {
 	return value, nil
 }
 
+func (s settingsStore) saveNonPath(key, value string) error {
+	value, err := validateNonPathSetting(key, value)
+	if err != nil {
+		return err
+	}
+	return s.writeValidated(key, value)
+}
+
 func (s settingsStore) save(key, value string) error {
 	value, err := validateSetting(key, value)
 	if err != nil {
 		return err
 	}
+	return s.writeValidated(key, value)
+}
+
+func (s settingsStore) writeValidated(key, value string) error {
 	original, err := os.ReadFile(s.global)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

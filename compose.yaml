@@ -1,0 +1,28 @@
+services:
+  zlib:
+    image: ${ZLIB_IMAGE:-ghcr.io/heartleo/zlib:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ZLIB_PORT:-18765}:18765"
+    volumes:
+      - data:/data
+      - downloads:/downloads
+    environment:
+      ZLIB_DATA_DIR: /data
+      ZLIB_DOWNLOAD_DIR: /downloads
+      ZLIB_PROXY:
+      ZLIB_KINDLE_TO:
+      ZLIB_KINDLE_FROM:
+      ZLIB_SMTP_HOST:
+      ZLIB_SMTP_PORT:
+      ZLIB_SMTP_SECURITY:
+      ZLIB_SMTP_PWD:
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  data:
+  downloads:

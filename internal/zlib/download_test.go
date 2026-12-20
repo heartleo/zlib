@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,27 @@ import (
 	"testing"
 	"time"
 )
+
+func TestDownloadResponseFilenames(t *testing.T) {
+	for _, tt := range []struct {
+		header, want string
+	}{
+		{`attachment; filename*=UTF-8''` + url.PathEscape("../dir/..\\safe\r\n\u202e.epub"), "safe.epub"},
+		{`attachment; filename*=UTF-8''..%2F..`, "download"},
+		{`attachment; filename="legacy name.epub"; filename*=UTF-8''%xx`, "legacy name.epub"},
+		{`attachment; filename=legacy name.epub`, "legacy name.epub"},
+		{`attachment; filename='legacy.epub'`, "legacy.epub"},
+		{`attachment; filename="'Tis a Book.epub"`, "'Tis a Book.epub"},
+		{"", "Book title.epub"},
+	} {
+		r := &http.Response{Header: make(http.Header)}
+		r.Header.Set("Content-Disposition", tt.header)
+		got := sanitizeFilename(filenameFromResponse(r, "https://files.example/Book%20title.epub?ref=fixture/other"))
+		if got != tt.want {
+			t.Errorf("filename for %q = %q, want %q", tt.header, got, tt.want)
+		}
+	}
+}
 
 func TestSanitizeFilename(t *testing.T) {
 	tests := []struct {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -71,11 +72,16 @@ func init() {
 }
 
 type opdsConfig struct {
-	addr     string
-	loopback bool
-	user     string
-	password string
-	baseURL  string
+	prefix         string
+	clientFactory  func() (*zlib.Client, error)
+	searchDefaults func() (*zlib.SearchOptions, error)
+	pageSize       int
+	savedBooks     func(string, []zlib.Book, int) []zlib.Book
+	addr           string
+	loopback       bool
+	user           string
+	password       string
+	baseURL        string
 	// baseHost is the host of baseURL: the one non-loopback Host a loopback
 	// listener accepts, for a reverse proxy that forwards the public name.
 	baseHost string
@@ -240,18 +246,21 @@ func hostOnly(hostport string) string {
 // a plain host[:port] before it ends up in a link.
 func (s *opdsServer) links(r *http.Request) (opdsLinks, bool) {
 	if s.cfg.baseURL != "" {
-		return opdsLinks{base: s.cfg.baseURL}, true
+		return opdsLinks{base: s.cfg.baseURL + s.cfg.prefix}, true
 	}
 	u, err := url.Parse("http://" + r.Host)
 	if err != nil || u.Host != r.Host || r.Host == "" || u.Path != "" {
 		return opdsLinks{}, false
 	}
-	return opdsLinks{base: "http://" + r.Host}, true
+	return opdsLinks{base: "http://" + r.Host + s.cfg.prefix}, true
 }
 
 // client reloads the session on every request, so a `zlib login` in another
 // terminal takes effect without a restart, and shares one connection pool.
 func (s *opdsServer) client() (*zlib.Client, error) {
+	if s.cfg.clientFactory != nil {
+		return s.cfg.clientFactory()
+	}
 	c, err := loadClient()
 	if err != nil {
 		return nil, err
@@ -326,7 +335,11 @@ func (s *opdsServer) search(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "q must not be empty", http.StatusBadRequest)
 		return
 	}
-	opts, err := defaultSearchOptions()
+	defaults := s.cfg.searchDefaults
+	if defaults == nil {
+		defaults = defaultSearchOptions
+	}
+	opts, err := defaults()
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, err)
 		return
@@ -337,7 +350,7 @@ func (s *opdsServer) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := pageParam(r)
-	result, err := c.SearchContext(r.Context(), query, page, opdsPageSize, opts)
+	result, err := c.SearchContext(r.Context(), query, page, cmp.Or(s.cfg.pageSize, opdsPageSize), opts)
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, err)
 		return
@@ -395,6 +408,9 @@ func (s *opdsServer) favorites(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, err)
 		return
+	}
+	if s.cfg.savedBooks != nil {
+		result.Books = s.cfg.savedBooks(c.Cookies()["remix_userid"], result.Books, page)
 	}
 	now := time.Now()
 	s.writeXML(w, opdsAcquisitionType, l.acquisitionFeed("urn:zlib:opds:favorites", "Favorites", "/favorites", nil, page, result.TotalPages, l.bookEntries(result.Books, now), now))

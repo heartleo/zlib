@@ -21,7 +21,7 @@ const defaultKindleSMTPHost = "smtp.gmail.com"
 const defaultKindleSMTPPort = 587
 
 // Kindle-supported file extensions for the file picker.
-var kindleAllowedTypes = []string{".epub", ".pdf", ".txt", ".doc", ".docx", ".html", ".htm", ".rtf", ".jpg", ".jpeg", ".png", ".bmp", ".gif"}
+var kindleAllowedTypes = zlib.KindleFormats
 
 var kindleCmd = &cobra.Command{
 	Use:   "kindle",

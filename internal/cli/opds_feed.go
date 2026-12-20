@@ -231,7 +231,11 @@ func bookFields(b zlib.Book) opdsBookFields {
 }
 
 func historyFields(h zlib.DownloadHistoryItem) opdsBookFields {
-	return opdsBookFields{extension: h.Extension, size: h.Size, isbn: h.ISBN, isbn10: h.ISBN10, isbn13: h.ISBN13}
+	year := h.Year
+	if year == "0" {
+		year = ""
+	}
+	return opdsBookFields{year: year, extension: h.Extension, size: h.Size, cover: h.Cover, isbn: h.ISBN, isbn10: h.ISBN10, isbn13: h.ISBN13}
 }
 
 func (b opdsBookFields) summary() string {

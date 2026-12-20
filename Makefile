@@ -1,10 +1,13 @@
 .DEFAULT_GOAL := help
-.PHONY: help build check fmt hooks test tidy vet
+.PHONY: help build web check fmt hooks test tidy vet
 
 help: ## Show this help
 	@awk -F ':.*## ' '/^[a-z]+:.*## / { printf "  %-6s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
-build: ## Build ./zlib
+web: ## Build the embedded web UI
+	cd web && npm ci && npm run build
+
+build: web ## Build ./zlib with the web UI
 	go build ./cmd/zlib
 
 check: ## Run the pre-commit checks (mandatory; .githooks/pre-commit runs it)

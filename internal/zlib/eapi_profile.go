@@ -137,6 +137,8 @@ func (c *Client) downloadHistoryEAPIContext(ctx context.Context, page int) (Down
 			Hash:        book.Hash,
 			Name:        book.Name,
 			Authors:     book.Authors,
+			Cover:       book.Cover,
+			Year:        book.Year,
 			URL:         book.URL,
 			DownloadURL: book.DownloadURL,
 			Extension:   book.Extension,

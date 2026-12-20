@@ -515,3 +515,29 @@ func TestKindleContentCheckbox(t *testing.T) {
 		t.Fatal("checkbox did not persist")
 	}
 }
+
+func TestDownloadDirectoryIsLocalOnly(t *testing.T) {
+	dir := t.TempDir()
+	store := settingsStore{global: filepath.Join(dir, ".env")}
+	for _, value := range []string{dir, "", "missing"} {
+		if _, err := validateNonPathSetting(downloadDirEnvVar, value); err == nil {
+			t.Error("web validator accepted a download directory setting")
+		}
+		if err := store.saveNonPath(downloadDirEnvVar, value); err == nil {
+			t.Error("web writer accepted a download directory setting")
+		}
+	}
+	if _, err := os.Stat(store.global); !os.IsNotExist(err) {
+		t.Fatal("rejected settings must leave the settings file untouched")
+	}
+	if err := store.saveNonPath(metaResultsEnv, "3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.save(downloadDirEnvVar, dir); err != nil {
+		t.Fatal(err)
+	}
+	values, err := readSettingsEnv(store.global)
+	if err != nil || values[downloadDirEnvVar] != dir || values[metaResultsEnv] != "3" {
+		t.Fatal("CLI directory and web metadata settings did not round trip")
+	}
+}

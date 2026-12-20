@@ -14,7 +14,7 @@ Z-Library 命令行工具，你和 AI Agent 都能用。
 
 [English](README.md) | 简体中文
 
-[安装](#安装) · [快速开始](#快速开始) · [终端](#终端) · [常用命令](#常用命令) · [Agent 接入](#agent-接入) · [文档](#文档)
+[安装](#安装) · [快速开始](#快速开始) · [Web UI](#web-ui) · [Docker](#docker) · [终端](#终端) · [常用命令](#常用命令) · [Agent 接入](#agent-接入) · [文档](#文档)
 
 </div>
 
@@ -29,6 +29,8 @@ Z-Library 命令行工具，你和 AI Agent 都能用。
 🔍 **搜索** — 按年份、语言和格式筛选，结果可排序\
 📚 **浏览** — 收藏、推荐、热门图书和下载历史\
 📥 **下载** — 查看书籍详情，选择下载目录\
+🖥️ **Web UI** — 在[浏览器](docs/web.md)里搜索、浏览、下载图书，并直接发送到 Kindle 或微信读书\
+🐳 **Docker** — 用 [Docker Compose](docs/web.md#start-with-docker) 部署 Web UI 和 OPDS 书库\
 📡 **OPDS 支持** — 在支持 [OPDS](docs/opds.md) 的电子书阅读器上搜索、浏览和下载图书\
 🖼️ **封面** — 在终端里显示图书[封面](docs/covers.md)\
 🏷️ **元数据** — 查询和修改电子书[元数据](docs/metadata.md)\
@@ -66,9 +68,11 @@ winget install --id heartleo.zlib --exact
 也可以从 [Releases](https://github.com/heartleo/zlib/releases/latest) 下载程序，
 放入 `PATH` 目录。Go 安装、源码编译和更新方式见[安装指南](docs/installation.md)。
 
+使用浏览器时，可[直接启动 Web UI](#web-ui)或[用 Docker 部署](#docker)。
+
 ## 快速开始
 
-使用前需要一个 Z-Library 账号。先检测当前网络可用的域名：
+使用前需要一个 Z-Library 账号。在终端里先检测当前网络可用的域名。
 
 ```sh
 zlib doctor
@@ -90,6 +94,54 @@ zlib tui
 
 没有可用域名或登录失败时，参阅[排障指南](docs/troubleshooting.md)。
 已有浏览器会话也可以通过[导入 Cookie](docs/troubleshooting.md#login-returns-authorization-failed)登录。
+
+## Web UI
+
+在浏览器里搜索、浏览、下载图书，并直接发送到 Kindle 或微信读书。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="web/screenshots/discover-zh-dark.jpg">
+  <img src="web/screenshots/discover-zh-light.jpg" width="100%" alt="zlib 网页端发现页，展示搜索框和热门图书书架">
+</picture>
+
+- **直接下载或留存备用**：直接下载到手机或电脑，也可以存一份在服务器上，后续重复下载或发送不再消耗额度。
+- **搜索与书库管理**：逛发现页书架，按格式、语言和年份筛选，还能对比收藏与下载历史，找出还没下载的书。
+- **一键发送到阅读器**：直接发送到 Kindle、微信扫码导入微信读书，或开启带独立密码的 OPDS 1.2 目录供阅读器连接。
+- **主题、诊断与快捷键**：切换亮暗配色，实时检测可用镜像，按 `Ctrl+K` 或 `Cmd+K` 打开命令面板快速操作。
+
+使用内置 Web UI 的[发行版](https://github.com/heartleo/zlib/releases)或[从源码构建](docs/web.md#build-and-test)后，运行以下命令启动服务：
+
+```sh
+zlib serve
+```
+
+用 `zlib serve --port 18767` 指定端口，或用 `zlib serve --port 0` 自动选择空闲端口。
+
+### 首次登录
+
+1. 打开启动日志中的网址（默认 [127.0.0.1:18766](http://127.0.0.1:18766/)），粘贴日志里的一次性初始化令牌。请勿公开日志。
+2. 设置至少 12 个字符的管理密码，按提示连接 Z-Library。直接运行程序时，默认沿用命令行登录状态。
+3. 按书名、作者或 ISBN 搜索，可以直接下载到设备、保存到服务器，或发送到 Kindle 和微信读书。
+
+服务默认仅监听本机回环地址，远程访问前请配置 [HTTPS](docs/web.md#remote-access)。快捷键、存储目录与阅读器配置见 [Web UI 指南](docs/web.md)。
+
+## Docker
+
+用 Docker Compose 部署 Web UI 和 OPDS 书库，支持 `linux/amd64` 和 `linux/arm64`。
+
+把 [compose.yaml](compose.yaml) 保存到单独目录，然后启动服务：
+
+```sh
+docker compose up -d --pull always
+docker compose logs zlib
+```
+
+打开 [127.0.0.1:18765](http://127.0.0.1:18765/)，粘贴日志中的一次性初始化令牌，从[首次登录](#首次登录)第 2 步继续。
+
+- **自定义配置**：默认拉取 `ghcr.io/heartleo/zlib:latest`。把 [.env.example](.env.example) 复制为私有的 `.env`，就能改端口（`ZLIB_PORT`）、固定版本（`ZLIB_IMAGE`，版本号不含 `v`），或提前填好代理（`ZLIB_PROXY`）和 Kindle 发信配置；改完重新运行 `docker compose up -d`。
+- **升级与备份**：升级前先停止容器并备份 `data` 和 `downloads` 两个数据卷。不要运行 `docker compose down -v`，否则会删掉这两个卷。
+
+[本地构建](docs/web.md#local-image)、[目录权限](docs/web.md#storage-and-permissions)、[升级与回滚](docs/web.md#back-up-upgrade-and-roll-back)和[镜像发布流程](docs/container-release.md)见 [Docker 指南](docs/web.md#start-with-docker)。
 
 ## 终端
 
@@ -114,7 +166,7 @@ zlib tui
 
 ## 常用命令
 
-带查询词时输出表格，加上 `--json` 则输出供脚本使用的 JSON：
+运行 `zlib search` 打开搜索表单。带查询词时输出表格，加上 `--json` 则输出供脚本使用的 JSON。
 
 ```sh
 zlib search "dune" --ext epub
@@ -206,6 +258,8 @@ grok mcp add zlib -- zlib mcp
 | [Kindle](docs/kindle.md)            | SMTP 配置与发送                     |
 | [微信读书](docs/weread.md)          | 扫码登录与导入书架                  |
 | [MCP 服务](docs/mcp.md)             | `zlib mcp` 的客户端配置、参数和工具 |
+| [Web UI](docs/web.md#use-the-library) | 首次登录、搜书、下载、发送与设置     |
+| [Docker](docs/web.md#start-with-docker) | Compose 部署、代理、存储、备份与升级 |
 | [OPDS 目录](docs/opds.md)           | 在阅读器应用中浏览和下载            |
 | [排障指南](docs/troubleshooting.md) | 登录和网络问题                      |
 

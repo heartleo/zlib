@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/heartleo/zlib/internal/zlib"
 	"github.com/spf13/cobra"
@@ -97,7 +98,7 @@ func copyWingetHelper(executable, path string) (*os.File, error) {
 		return nil, err
 	}
 	defer src.Close()
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+	if err := removeWingetHelper(path); err != nil {
 		return nil, err
 	}
 	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0700)
@@ -114,6 +115,23 @@ func copyWingetHelper(executable, path string) (*os.File, error) {
 		return nil, closeErr
 	}
 	return pinWingetHelper(path, expected.Sum(nil))
+}
+
+// Wait briefly for Windows image unmapping or AV scanning after a prior
+// helper exits and releases update.lock.
+func removeWingetHelper(path string) error {
+	var err error
+	for range 20 {
+		err = os.Remove(path)
+		if err == nil || os.IsNotExist(err) {
+			return nil
+		}
+		if !errors.Is(err, os.ErrPermission) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return err
 }
 
 // Reopen without write or delete sharing and verify the bytes under that

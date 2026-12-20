@@ -73,6 +73,8 @@ type DownloadHistoryItem struct {
 	Hash        string   `json:"hash,omitempty"`
 	Name        string   `json:"name"`
 	Authors     []string `json:"authors,omitempty"`
+	Cover       string   `json:"cover,omitempty"`
+	Year        string   `json:"year,omitempty"`
 	URL         string   `json:"url"`
 	DownloadURL string   `json:"download_url,omitempty"`
 	Extension   string   `json:"extension,omitempty"`

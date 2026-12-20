@@ -177,7 +177,7 @@ func (c *Client) openFile(ctx context.Context, downloadURL string, stall *stallW
 	dlClient := &http.Client{
 		Jar:           c.httpClient.Jar,
 		Transport:     c.httpClient.Transport,
-		CheckRedirect: c.checkDownloadRedirect,
+		CheckRedirect: checkRedirect,
 	}
 
 	resp, err := c.openDownload(ctx, dlClient, downloadURL, stall)
@@ -232,7 +232,9 @@ func rejectWebPage(resp *http.Response, filename string) error {
 	}
 	head, _ := bufio.NewReaderSize(resp.Body, webPagePeek).Peek(webPagePeek)
 	if isBotProtectionResponse(resp.StatusCode, resp.Header, head) {
-		return &BotProtectionError{StatusCode: resp.StatusCode, URL: resp.Request.URL.String()}
+		// A download link can contain a signed path or query.
+		u := resp.Request.URL
+		return &BotProtectionError{StatusCode: resp.StatusCode, URL: u.Scheme + "://" + u.Host}
 	}
 	return fmt.Errorf("%w: the server sent a web page instead of the book", ErrDownloadFailed)
 }
@@ -357,31 +359,8 @@ func (c *Client) newDownloadRequest(ctx context.Context, rawURL string) (*http.R
 // leak a reusable session. Comparing the scheme too keeps an HTTPS session
 // off a plain-HTTP URL on the same host.
 func (c *Client) sendsCredentials(u *url.URL) bool {
-	if u == nil {
-		return false
-	}
 	base, err := url.Parse(c.domain)
-	if err != nil {
-		return false
-	}
-	return u.Scheme == base.Scheme && strings.EqualFold(u.Host, base.Host)
-}
-
-// checkDownloadRedirect applies checkRedirect and additionally drops the
-// manually attached Cookie header on every hop that leaves the mirror's
-// origin. net/http strips Cookie only on a change of domain, so without this
-// an HTTPS-to-HTTP redirect on the same host would resend the session in
-// clear text. Cookies the jar adds afterwards follow its own scoping.
-func (c *Client) checkDownloadRedirect(req *http.Request, via []*http.Request) error {
-	if err := checkRedirect(req, via); err != nil {
-		return err
-	}
-	if !c.sendsCredentials(req.URL) {
-		req.Header.Del("Cookie")
-		req.Header.Del("remix-userid")
-		req.Header.Del("remix-userkey")
-	}
-	return nil
+	return err == nil && sameOrigin(base, u)
 }
 
 // isRetryableStatus reports whether a status code is a gateway failure the
@@ -418,20 +397,29 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 
 func filenameFromResponse(resp *http.Response, fallbackURL string) string {
 	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
-		for _, part := range strings.Split(cd, ";") {
-			part = strings.TrimSpace(part)
-			if strings.HasPrefix(part, "filename=") {
-				name := strings.TrimPrefix(part, "filename=")
-				name = strings.Trim(name, `"'`)
-				if name != "" {
-					return cleanFilename(name)
+		_, params, err := mime.ParseMediaType(cd)
+		name := params["filename"]
+		if err != nil {
+			// Some mirrors omit the quotes around names containing spaces.
+			for part := range strings.SplitSeq(cd, ";") {
+				if value, ok := strings.CutPrefix(strings.TrimSpace(part), "filename="); ok {
+					name = strings.Trim(value, `"`)
+					break
 				}
 			}
 		}
+		if len(name) >= 2 && name[0] == '\'' && name[len(name)-1] == '\'' {
+			name = name[1 : len(name)-1]
+		}
+		if name != "" {
+			return cleanFilename(name)
+		}
 	}
-	parts := strings.Split(fallbackURL, "/")
-	if len(parts) > 0 {
-		return parts[len(parts)-1]
+	// Signed query parameters must not become part of a local filename.
+	if u, err := url.Parse(fallbackURL); err == nil {
+		if _, name := path.Split(u.Path); name != "" {
+			return cleanFilename(name)
+		}
 	}
 	return "download"
 }
