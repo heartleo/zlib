@@ -16,6 +16,26 @@ The release owner publishes the GitHub draft. The
   `DOCKERHUB_TOKEN` with permission to push there. Leave both unset for
   GHCR alone. A partial configuration fails the mirror job.
 
+## Test the current main build on GHCR
+
+After the push CI run passes, select **Actions → Test Container Image → Run
+workflow** on `main` or run the following command with repository write access.
+
+```sh
+gh workflow run image-test.yml --ref main
+```
+
+The [test workflow](../.github/workflows/image-test.yml) uses the release
+build and smoke checks. It tags the verified index as
+`ghcr.io/heartleo/zlib:test-<first 12 commit characters>`. Two fresh runners
+pull the tag, compare its digest with the build output and run the Compose
+checks on native amd64 and arm64. Copy the full image reference and digest
+from the publish job summary. A retry can replace the same test tag.
+
+Test images have no GitHub release attestation. The workflow cannot promote
+a release, change `latest` or publish to Docker Hub. Use a separate Compose
+project and fresh volumes when testing an upgrade.
+
 ## Publish
 
 1. Follow [Releasing](versioning.md#releasing). For changes affecting the

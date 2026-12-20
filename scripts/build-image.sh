@@ -17,7 +17,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   --label "org.opencontainers.image.version=$version" \
   --build-arg VERSION="$version" .
 digest=$(jq -r '."containerimage.digest" // empty' "$RUNNER_TEMP/image.json")
-arm64=$(node "$(dirname "$0")/image-release.mjs" check "$image" "$digest")
+arm64=$(node scripts/image-release.mjs check "$image" "$digest")
 
 docker run --rm "$image@$digest" version | grep -Fx "zlib version $version"
 sh scripts/docker-smoke.sh "$image@$digest"

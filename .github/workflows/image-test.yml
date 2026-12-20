@@ -1,8 +1,7 @@
 name: Test Container Image
 
 on:
-  push:
-    branches: [ci/ghcr-test]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -12,16 +11,13 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'heartleo/zlib' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/ghcr-test'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
       packages: write
-    env:
-      SOURCE_SHA: d17438473804124bae2920f15464bbc8fb65f666
     outputs:
-      source: ${{ env.SOURCE_SHA }}
       image: ${{ steps.source.outputs.image }}
       tag: ${{ steps.source.outputs.tag }}
       digest: ${{ steps.build.outputs.digest }}
@@ -33,27 +29,21 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
-          if [[ "$(gh api "$repo/commits/refs/heads/main" --jq .sha)" != "$SOURCE_SHA" ]]; then
+          if [[ "$(gh api "$repo/commits/refs/heads/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
             echo "::error::Run this workflow on the tip of main."
             exit 1
           fi
-          result=$(gh api "$repo/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$SOURCE_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+          result=$(gh api "$repo/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
           if [[ "$result" != success ]]; then
             echo "::error::Wait for CI to pass on main before publishing a test image."
             exit 1
           fi
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          echo "tag=test-${SOURCE_SHA:0:12}" >> "$GITHUB_OUTPUT"
+          echo "tag=test-${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.SOURCE_SHA }}
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: tools
           ref: ${{ github.sha }}
-          sparse-checkout: scripts
           persist-credentials: false
       - name: Build and verify the GHCR index
         id: build
@@ -61,7 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IMAGE: ${{ steps.source.outputs.image }}
           VERSION: ${{ steps.source.outputs.tag }}
-        run: bash tools/scripts/build-image.sh
+        run: bash scripts/build-image.sh
 
       - name: Tag the tested index
         env:
@@ -86,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.publish.outputs.source }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Verify the published tag on a fresh runner
         env:
