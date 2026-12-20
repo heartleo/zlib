@@ -61,7 +61,7 @@ func (a *webApp) load() error {
 	if a.kindleEnv == nil {
 		p.Kindle = k
 	}
-	a.proxyEnv, err = validateSetting(zlib.EnvProxy, os.Getenv(zlib.EnvProxy))
+	a.proxyEnv, err = validateNonPathSetting(zlib.EnvProxy, os.Getenv(zlib.EnvProxy))
 	if err != nil {
 		return errors.New("invalid " + zlib.EnvProxy + " URL")
 	}
@@ -144,7 +144,7 @@ func (o webOptions) searchDefaults() (*zlib.SearchOptions, error) {
 
 func (p *webPreferences) validate() bool {
 	for k, ptr := range map[string]*string{zlib.EnvDomain: &p.Domain, zlib.EnvProxy: &p.Proxy, wereadProxyEnv: &p.WeReadProxy, nameLayoutEnv: &p.Layout, searchExtensionsEnv: &p.Format} {
-		v, err := validateSetting(k, *ptr)
+		v, err := validateNonPathSetting(k, *ptr)
 		if err != nil {
 			return false
 		}
@@ -438,7 +438,7 @@ func (a *webApp) metadataSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.mu.Lock()
-		err = store.save(key, in.Value)
+		err = store.saveNonPath(key, in.Value)
 		a.mu.Unlock()
 		if err != nil {
 			server.Fail(w, 400, "invalid_input")
