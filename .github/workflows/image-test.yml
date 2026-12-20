@@ -1,0 +1,106 @@
+name: Test Container Image
+
+on:
+  push:
+    branches: [ci/ghcr-test]
+
+permissions: {}
+
+concurrency:
+  group: ghcr-test
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'heartleo/zlib' && github.actor == github.repository_owner && github.ref == 'refs/heads/ci/ghcr-test'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    env:
+      SOURCE_SHA: d17438473804124bae2920f15464bbc8fb65f666
+    outputs:
+      source: ${{ env.SOURCE_SHA }}
+      image: ${{ steps.source.outputs.image }}
+      tag: ${{ steps.source.outputs.tag }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Require the current main commit and successful push CI
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ "$(gh api "$repo/commits/refs/heads/main" --jq .sha)" != "$SOURCE_SHA" ]]; then
+            echo "::error::Run this workflow on the tip of main."
+            exit 1
+          fi
+          result=$(gh api "$repo/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$SOURCE_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+          if [[ "$result" != success ]]; then
+            echo "::error::Wait for CI to pass on main before publishing a test image."
+            exit 1
+          fi
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=test-${SOURCE_SHA:0:12}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Build and verify the GHCR index
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.source.outputs.image }}
+          VERSION: ${{ steps.source.outputs.tag }}
+        run: bash tools/scripts/build-image.sh
+
+      - name: Tag the tested index
+        env:
+          IMAGE: ${{ steps.source.outputs.image }}
+          TAG: ${{ steps.source.outputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --tag "$IMAGE:$TAG" "$IMAGE@$DIGEST"
+          printf 'Published `%s:%s` at `%s`.\n' "$IMAGE" "$TAG" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  pull:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.publish.outputs.source }}
+          persist-credentials: false
+      - name: Verify the published tag on a fresh runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ needs.publish.outputs.image }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$TAG" | jq -r .digest)
+          test "$actual" = "$DIGEST"
+          docker pull "$IMAGE:$TAG"
+          docker image inspect "$IMAGE:$TAG" --format '{{json .RepoDigests}}' | jq -e --arg ref "$IMAGE@$DIGEST" 'index($ref) != null'
+          docker run --rm "$IMAGE:$TAG" version | grep -Fx "zlib version $TAG"
+          sh scripts/docker-smoke.sh "$IMAGE:$TAG"

@@ -5,15 +5,16 @@ import { publish, verifyIndex, versionFor } from './image-release.mjs';
 
 const digest = 'sha256:' + 'a'.repeat(64);
 const other = 'sha256:' + 'b'.repeat(64);
+const arm64 = 'sha256:' + 'c'.repeat(64);
 const release = { tag_name: 'v1.2.3', draft: false, prerelease: false };
 const ghcr = { image: 'ghcr.io/example/zlib', repo: 'Example/zlib', version: '1.2.3', digest, stable: true, sha: '1'.repeat(40) };
 const hub = { ...ghcr, image: 'docker.io/user/zlib' };
 const index = {
   digest,
   manifests: [
-    { platform: { os: 'linux', architecture: 'arm64', variant: 'v8' } },
+    { digest: arm64, platform: { os: 'linux', architecture: 'arm64', variant: 'v8' } },
     { platform: { os: 'unknown', architecture: 'unknown' }, annotations: { 'vnd.docker.reference.type': 'attestation-manifest' } },
-    { platform: { os: 'linux', architecture: 'amd64' } },
+    { digest: other, platform: { os: 'linux', architecture: 'amd64' } },
   ],
 };
 
@@ -38,6 +39,20 @@ test('the exact Buildx index must include both Linux targets and may include att
   }
   assert.throws(() => verifyIndex(index, other), /digest mismatch/);
   assert.throws(() => verifyIndex({ ...index, digest: '' }, ''), /digest/);
+});
+
+test('arm64 pulls use the verified child digest while publication keeps the index', () => {
+  const state = registry();
+  const ref = ghcr.image + '@' + digest;
+  const [arm, provenance, amd] = index.manifests;
+  state.refs.set(ref, { digest, manifests: [amd, provenance, arm] });
+  assert.equal(publish('check', ghcr, state.run), arm64);
+  publish('version', ghcr, state.run);
+  assert.equal(state.refs.get(ghcr.image + ':1.2.3').digest, digest);
+  for (const invalid of [undefined, 'latest', digest]) {
+    state.refs.set(ref, { digest, manifests: [amd, { ...arm, digest: invalid }] });
+    assert.throws(() => publish('check', ghcr, state.run), /digest/);
+  }
 });
 
 // Model registry writes and reads independently. A reference missing from

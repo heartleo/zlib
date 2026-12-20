@@ -27,12 +27,18 @@ export function verifyIndex(index, digest) {
     throw new Error('Image digest mismatch. Compare the registry with the build summary and retry the run for the current GHCR digest.');
   }
   // BuildKit also stores provenance as non-runnable, unknown/unknown entries.
-  const platforms = index.manifests?.filter((entry) =>
+  const runnable = index.manifests?.filter((entry) =>
     entry.annotations?.['vnd.docker.reference.type'] !== 'attestation-manifest'
-  ).map(({ platform }) => platform?.os + '/' + platform?.architecture).sort();
+  );
+  const platforms = runnable?.map(({ platform }) => platform?.os + '/' + platform?.architecture).sort();
   if (platforms?.join(',') !== 'linux/amd64,linux/arm64') {
     throw new Error('Expected linux/amd64 and linux/arm64. Check both Docker build targets before retrying.');
   }
+  // Classic Docker cannot store both architectures under the same index digest.
+  const arm64 = runnable.find(({ platform }) => platform.architecture === 'arm64').digest;
+  requireDigest(arm64);
+  if (arm64 === digest) throw new Error('Expected an arm64 child digest distinct from the index.');
+  return arm64;
 }
 
 function run(command, ...args) {
@@ -72,8 +78,7 @@ export function publish(action, { image, digest, repo, version, stable, sha }, e
 
   switch (action) {
     case 'check':
-      inspect(source);
-      return;
+      return inspect(source);
     case 'version': {
       inspect(source);
       const release = current();
@@ -113,7 +118,10 @@ function main() {
   }
   const { VERSION: version, STABLE: stable } = process.env;
   const result = publish(action, { image, digest, repo, version, sha, stable: stable === 'true' });
-  if (action === 'check') return;
+  if (action === 'check') {
+    console.log(result);
+    return;
+  }
   if (action === 'version') appendFileSync(output, 'latest=' + result + '\n');
   if (action === 'promote') appendFileSync(output, 'promoted=' + result + '\n');
   const name = action === 'mirror' || image.startsWith('docker.io/') ? 'Docker Hub' : image;
