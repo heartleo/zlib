@@ -38,12 +38,33 @@ before starting. Continue to [first sign-in](#first-sign-in).
 
 ## Start with Docker
 
+The same tag works on all three hosts. Docker [selects the image](https://docs.docker.com/build/building/multi-platform/)
+for the Linux engine's architecture, either `linux/amd64` or `linux/arm64`.
+
+| Host | Docker setup |
+| --- | --- |
+| Windows | [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with Linux containers, for example using WSL 2. Switch out of Windows containers mode before pulling. |
+| Linux | Docker Engine with the Compose plugin. |
+| macOS | [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) for Apple silicon or Intel, or another Linux Docker engine with Compose. |
+
+In PowerShell or a terminal, check that the server reports `linux` and
+that Compose is available.
+
+```sh
+docker info --format '{{.OSType}}/{{.Architecture}}'
+docker compose version
+```
+
 ### Published image
 
-Use Docker with Compose and Linux containers on amd64 or arm64. Save
-[compose.yaml](../compose.yaml) in a dedicated directory and run Compose
-there. By default it pulls `ghcr.io/heartleo/zlib:latest`, which tracks the
-latest stable release.
+Save [compose.yaml](../compose.yaml) in a dedicated directory and run
+Compose there. The default tag `ghcr.io/heartleo/zlib:latest` becomes
+available after the first stable image release. The `release` alias follows
+the same stable build. For a test build, set
+`ZLIB_IMAGE` in the project's `.env` to the full `ghcr.io/heartleo/zlib:test-<sha>`
+reference from the [test workflow](container-release.md#test-the-current-main-build-on-ghcr).
+Use either the first 12 characters or all 40 characters of the commit SHA.
+Keep test deployments in their own Compose project to isolate their volumes.
 
 To set up a [Z-Library proxy](#mirror-checks-in-docker) or
 [Kindle delivery](#read-kindle-settings-from-the-environment) before first
@@ -61,17 +82,22 @@ image and Compose file, plus any reverse proxy upstream.
 ZLIB_IMAGE=ghcr.io/heartleo/zlib:<version>
 ```
 
-For a specific build, [verify its digest](container-release.md#verify-a-published-image)
+To keep an exact build across retries, [verify its digest](container-release.md#verify-a-published-image)
 and set `ZLIB_IMAGE` to `ghcr.io/heartleo/zlib@sha256:<digest>`, replacing
 `<digest>` with the hexadecimal part of the verified digest.
 
-Check the image name, start the service and read the setup token in private.
+In PowerShell or a terminal, check the image name, start the service and
+read the setup token in private.
 
 ```sh
 docker compose config --images
 docker compose up -d --pull always
 docker compose logs zlib
 ```
+
+Open [the health check](http://127.0.0.1:18765/healthz) and look for
+`"ok":true`. Use your configured port if you changed it. Continue to
+[first sign-in](#first-sign-in).
 
 ### Local image
 
@@ -85,9 +111,21 @@ ZLIB_IMAGE=zlib:local docker compose up -d --pull never
 docker compose logs zlib
 ```
 
+In PowerShell, use the following commands instead.
+
+```powershell
+docker build -t zlib:local .
+$env:ZLIB_IMAGE = 'zlib:local'
+docker compose up -d --pull never
+docker compose logs zlib
+```
+
 Keep the same `ZLIB_IMAGE=zlib:local` setting for subsequent starts. You
 can put it in the Compose `.env` and run `docker compose up -d --pull never`
-on any platform. Both Compose options publish the port on loopback only.
+on any platform. A shell setting overrides the file. To switch back to a
+published tag, remove the local override with `Remove-Item Env:ZLIB_IMAGE`
+in PowerShell or `unset ZLIB_IMAGE` in a POSIX shell, and update `.env` if
+needed. Both Compose options publish the port on loopback only.
 Continue to [first sign-in](#first-sign-in).
 
 ### Publishing images

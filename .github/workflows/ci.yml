@@ -184,6 +184,28 @@ jobs:
 
       - name: Test
         run: go test ${{ matrix.race }} ./...
+
+      # Windows hosted runners can validate Compose without a Linux daemon.
+      - name: Check Docker Compose settings in PowerShell
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ZLIB_IMAGE: ghcr.io/heartleo/zlib:test-0123456789ab
+          ZLIB_PORT: '18768'
+        run: |
+          $config = docker compose config --format json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read Compose configuration' }
+          $service = $config.services.zlib
+          if ($service.image -ne $env:ZLIB_IMAGE) { throw 'Unexpected image' }
+          $port = $service.ports[0]
+          if ($port.host_ip -ne '127.0.0.1' -or $port.published -ne $env:ZLIB_PORT -or $port.target -ne 18765) {
+            throw 'Expected the configured loopback port'
+          }
+          $mounts = $service.volumes | Where-Object type -eq 'volume'
+          if ('/data' -notin $mounts.target -or '/downloads' -notin $mounts.target) {
+            throw 'Missing persistent Linux container volumes'
+          }
+
       - if: github.ref == 'refs/heads/main'
         uses: ./.github/actions/save-go-cache
         with:
