@@ -190,7 +190,12 @@ func (m historySelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.detailOpen {
 			switch msg.String() {
+			case "up", "down":
+				book := m.details.book(m.selectedBookRef(), zlib.Book{DOI: m.items[m.cursor].DOI})
+				m.details.scrollDOI(msg.String(), book.DOI, m.width, m.height)
+				return m, nil
 			case "esc", "i":
+				m.details.doiOffset = 0
 				m.detailOpen = false
 				return m, nil
 			case "enter", "s", "ctrl+c":
@@ -332,7 +337,7 @@ func (m historySelectModel) View() tea.View {
 	}
 	for _, item := range m.items {
 		book := zlib.Book{ID: item.ID, Hash: item.Hash, URL: item.URL, Name: item.Name, Authors: item.Authors, Extension: item.Extension, Size: item.Size,
-			ISBN: item.ISBN, ISBN10: item.ISBN10, ISBN13: item.ISBN13}
+			ContentType: item.ContentType, DOI: item.DOI, ISBN: item.ISBN, ISBN10: item.ISBN10, ISBN13: item.ISBN13}
 		list.books = append(list.books, m.details.book(historyCommandID(item), book))
 	}
 	status := pageLabel(m.page, m.totalPages)
@@ -369,7 +374,7 @@ func (m historySelectModel) View() tea.View {
 	}
 	if m.confirmDownload {
 		book := m.items[m.cursor]
-		v.Content = confirmationDialog(v.Content, m.width, m.height, "Download book?", book.Name, historyCommandID(book), "", "Download", m.downloadFocused, false)
+		v.Content = confirmationDialog(v.Content, m.width, m.height, downloadPrompt(book.ContentType), book.Name, historyCommandID(book), "", "Download", m.downloadFocused, false)
 	}
 	return fullScreenView(m.width, m.height, v.Content)
 }

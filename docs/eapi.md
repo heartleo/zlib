@@ -50,6 +50,11 @@ would the account password.
 | Download link | Supported | `GET /eapi/book/{id}/{hash}/file` |
 | Kindle delivery after download | Supported | Local SMTP after the EAPI download |
 
+The CLI and TUI send `content_type=article` to `POST /eapi/book/search` for
+article queries and omit the field for books. The server rejects an empty value.
+Both catalogs return `books`. Article search and detail responses use
+`identifier` for the DOI. Article links are reduced to the DOI before searching.
+
 Full-text search on the website has no confirmed EAPI equivalent;
 `FullTextSearch` returns an explicit unsupported error.
 

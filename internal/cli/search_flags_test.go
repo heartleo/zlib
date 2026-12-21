@@ -10,6 +10,7 @@ import (
 
 func TestSearchFlagsMapToEAPIOptions(t *testing.T) {
 	cmd := &cobra.Command{}
+	cmd.Flags().String("type", "book", "")
 	cmd.Flags().StringArray("ext", nil, "")
 	cmd.Flags().StringArray("format", nil, "")
 	cmd.Flags().StringArray("language", nil, "")

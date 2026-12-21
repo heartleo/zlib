@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/spinner"
@@ -35,6 +36,7 @@ type searchSelectModel struct {
 	feed            func() ([]zlib.Book, error)
 	feedPage        func(int) (zlib.SearchResult, error)
 	opts            *zlib.SearchOptions
+	otherFormats    []zlib.Extension
 	books           []zlib.Book
 	details         bookDetailState
 	detailOpen      bool
@@ -184,13 +186,14 @@ func (m searchSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The form knows nothing of requests the list started: answer them
 		// here, or they stay marked in flight and the spinner clock never stops.
 		m.details.adopt(msg)
-		next, _ := m.filter.Update(msg)
+		next, cmd := m.filter.Update(msg)
 		m.filter = next.(searchFilterForm)
 		if !m.filter.accepted {
-			return m, nil
+			return m, cmd
 		}
 		m.query = m.filter.query
 		m.opts = m.filter.searchOptions()
+		m.otherFormats = m.filter.otherFormats
 		m.page, m.loadingPage = 1, 1
 		m.totalPages, m.cursor, m.listOffset = 0, 0, 0
 		m.err = nil
@@ -267,7 +270,11 @@ func (m searchSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.detailOpen {
 			switch msg.String() {
+			case "up", "down":
+				m.details.scrollDOI(msg.String(), m.selectedBook().DOI, m.width, m.height)
+				return m, nil
 			case "esc", "i":
+				m.details.doiOffset = 0
 				m.detailOpen = false
 				return m, nil
 			case "enter", "s", "ctrl+c":
@@ -345,7 +352,7 @@ func (m searchSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.state = searchStateFilter
-				m.filter = newSearchFilterForm(m.query, m.opts)
+				m.filter = m.refineForm()
 				if m.width > 0 && m.height > 0 {
 					next, _ := m.filter.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 					m.filter = next.(searchFilterForm)
@@ -380,6 +387,40 @@ func (m searchSelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m searchSelectModel) refineForm() searchFilterForm {
+	form := newSearchFilterForm(m.query, m.opts)
+	form.otherFormats = slices.Clone(m.otherFormats)
+	return form
+}
+
+func (m searchFilterForm) results(c *zlib.Client, fullTitle bool) searchSelectModel {
+	list := newSearchSelectModel(m.query, c, m.searchOptions(), fullTitle)
+	list.otherFormats = m.otherFormats
+	return list
+}
+
+func (m searchSelectModel) articles() bool {
+	return m.opts != nil && m.opts.ContentType == zlib.ContentArticle
+}
+
+func (m searchSelectModel) searchTitle() string {
+	if m.articles() {
+		return "Articles: " + bookCell(m.query)
+	}
+	return "Search: " + bookCell(m.query)
+}
+
+func (m searchSelectModel) emptySearch(filtered bool) (string, string) {
+	message, hint := "No books found for this search.", "Try another title, author, or ISBN"
+	if m.articles() {
+		message, hint = "No articles found for this search.", "Try another title, author, or DOI"
+	}
+	if filtered {
+		hint += ", or loosen the filters"
+	}
+	return message, hint + "."
+}
+
 func (m searchSelectModel) View() tea.View {
 	if m.state == searchStateFilter {
 		return m.filter.View()
@@ -388,7 +429,7 @@ func (m searchSelectModel) View() tea.View {
 	if m.err != nil {
 		title := m.feedTitle
 		if title == "" {
-			title = "Search: " + bookCell(m.query)
+			title = m.searchTitle()
 		}
 		resume, _ := m.domainSwitchRequest()
 		canSwitch := offersDomainSwitch(m.err, m.inShell, resume)
@@ -411,7 +452,7 @@ func (m searchSelectModel) View() tea.View {
 	}
 	if m.confirmDownload {
 		book := m.books[m.cursor]
-		v.Content = confirmationDialog(v.Content, m.width, m.height, "Download book?", book.Name, bookCommandID(book), "", "Download", m.downloadFocused, false)
+		v.Content = confirmationDialog(v.Content, m.width, m.height, downloadPrompt(book.ContentType), book.Name, bookCommandID(book), "", "Download", m.downloadFocused, false)
 		v.AltScreen = true
 	}
 	return fullScreenView(m.width, m.height, v.Content)
@@ -420,7 +461,7 @@ func (m searchSelectModel) View() tea.View {
 func (m searchSelectModel) listView() tea.View {
 	if m.feed == nil && m.feedPage == nil {
 		list := m
-		list.feedTitle = "Search: " + bookCell(m.query)
+		list.feedTitle = m.searchTitle()
 		chips := searchFilterChips(m.opts)
 		muted := lipgloss.NewStyle().Foreground(currentTheme.Muted)
 		if m.state == searchStateLoading {
@@ -439,11 +480,11 @@ func (m searchSelectModel) listView() tea.View {
 				searchKey = "Ctrl+F"
 				exitLabel = "back"
 			}
-			body := wrapIndented("No books found for this search.", m.width, "  ", lipgloss.NewStyle().Foreground(currentTheme.Title))
-			hint := "Try another title, author, or ISBN."
+			message, hint := m.emptySearch(len(chips) > 0)
+			body := wrapIndented(message, m.width, "  ", lipgloss.NewStyle().Foreground(currentTheme.Title))
+
 			if len(chips) > 0 {
 				body = append(body, wrapIndented("Filters: "+strings.Join(chips, " · "), m.width, "  ", muted)...)
-				hint = "Try another title, author, or ISBN, or loosen the filters."
 			}
 			body = append(body, "")
 			body = append(body, wrapIndented(hint, m.width, "  ", muted)...)
@@ -463,17 +504,20 @@ func (m searchSelectModel) listView() tea.View {
 // interactiveSearch runs the filter form and then the result list. The caller
 // loads c first, so a signed-out user never fills in the form for nothing.
 func interactiveSearch(c *zlib.Client, opts *zlib.SearchOptions, fullTitle bool) (searchSelectModel, error) {
-	form, err := runSearchFilterForm(newSearchFilterForm("", opts))
+	initial := newSearchFilterForm("", opts)
+	if initial.articles {
+		if defaults, err := defaultSearchOptions(); err == nil && defaults != nil {
+			initial.otherFormats = defaults.Extensions
+		}
+	}
+	form, err := runSearchFilterForm(initial)
 	if err != nil {
 		return searchSelectModel{}, err
 	}
 	if !form.accepted {
 		return searchSelectModel{}, nil
 	}
-	query := form.query
-	opts = form.searchOptions()
-
-	result, err := runCoverProgram(newSearchSelectModel(query, c, opts, fullTitle))
+	result, err := runCoverProgram(form.results(c, fullTitle))
 	if err != nil {
 		return searchSelectModel{}, err
 	}
@@ -485,11 +529,8 @@ func interactiveSearch(c *zlib.Client, opts *zlib.SearchOptions, fullTitle bool)
 	return sm, nil
 }
 
-// errorBody wraps a request error to the terminal width instead of cutting
-// off the reason, which usually sits at the end of a network error.
-// domainSwitchRequest names the shell command that reopens this list after the
-// domain changes. Search keeps its query but not its filters; a list that no
-// command can recreate returns "" and does not offer the domain key.
+// domainSwitchRequest names the command to resume. The shell also saves
+// the search form to preserve both catalogs and their filters.
 func (m searchSelectModel) domainSwitchRequest() (string, bool) {
 	switch {
 	case m.feed == nil && m.feedPage == nil:

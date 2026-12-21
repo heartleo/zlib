@@ -1,7 +1,7 @@
 ﻿# Terminal interface
 
 Run `zlib tui` in a terminal for a persistent shell. Press `/` on the home screen
-to open commands, then choose Search to enter a book title. The home screen has
+to open commands, then choose Search to find books or articles. The home screen has
 no search input; typing, pasting, and Ctrl+K do not open commands there.
 Tab completes the selected command; Enter runs it, even
 when you've typed only part of its name (for example, `/th` selects `/theme`).
@@ -53,6 +53,23 @@ hints stay in place. Errors that need a response stay on their form or result
 page.
 
 Direct commands such as `zlib search` and `zlib history --json` still work.
+Open `/search` or run `zlib search` to start on Type with Books selected.
+Use ← or → to choose Books or Articles. Space toggles the selection.
+Focus stays on Type until you press Tab or Enter to edit Query.
+Tab cycles through the form, returning to Type after Search. Shift+Tab
+cycles in reverse. Typing or pasting on Type starts a query in the selected
+catalog.
+
+Query shows `Editing` when focused. Ctrl+V pastes and Ctrl+Y copies the
+whole query. Each catalog keeps its own formats while you edit or refine
+a search. The query and other filters carry over. Articles start
+with any format. `/search <query>` always searches books.
+
+Article cards show the DOI when available. Press `i` for the full DOI,
+then use ↑/↓ if it spans more lines than the screen can show.
+History keeps books and articles in download order. `zlib history --json`
+includes the content type and DOI when available.
+
 The Search form shows query, year range, languages, formats, exact match, and sort
 order together. With at least 20 rows the query sits in a rounded box, like a
 chat composer, with an accent border while focused; shorter terminals use a
@@ -113,7 +130,7 @@ The status row below the list title is the only position indicator: it reads
 `Page 1 of 10 · Book 5 of 50` (feeds without pages show only `Book 5 of 50`).
 The title row carries no counter and there is no progress bar; the EAPI reports
 a page count but no total number of books, so lists never show one.
-Search loads up to 50 books per server page, matching the direct `search` command.
+Search loads up to 50 results per server page, matching the direct `search` command.
 The number of visible rows follows the terminal height; scroll within a page with
 ↑/↓ or PgUp/PgDn and change server pages with ←/→.
 

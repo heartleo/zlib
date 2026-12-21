@@ -16,8 +16,8 @@ const defaultSearchPageSize = 50
 
 var searchCmd = &cobra.Command{
 	Use:   "search [query]",
-	Short: "Search books with filters",
-	Long:  "Search books by keyword. Without a query, open the search form.",
+	Short: "Search books or articles",
+	Long:  "Search books by default. Use --type article for keywords, a DOI, or a DOI link. Without a query, open the search form.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		jsonOut, _ := cmd.Flags().GetBool("json")
 
@@ -51,6 +51,7 @@ var searchCmd = &cobra.Command{
 
 			model := newDownloadModel(selected.selectedID, dir, c)
 			model.autoKindle = selected.kindleShortcut
+			model.noEmbed = selected.articles()
 			return runDownload(model, deliver, cmd)
 		}
 
@@ -98,6 +99,9 @@ var searchCmd = &cobra.Command{
 			title := b.Name
 			if !fullTitle {
 				title = runewidth.Truncate(title, 40, "")
+			}
+			if b.DOI != "" {
+				title += "\nDOI: " + bookCell(b.DOI)
 			}
 			ext := strings.ToUpper(b.Extension)
 			if ext == "" {
@@ -203,10 +207,18 @@ func historyCommandID(item zlib.DownloadHistoryItem) string {
 }
 
 func searchOptsFromFlags(cmd *cobra.Command) (*zlib.SearchOptions, error) {
+	rawType, err := cmd.Flags().GetString("type")
+	if err != nil {
+		return nil, err
+	}
+	catalog := zlib.ContentType(rawType)
+	if catalog != zlib.ContentBook && catalog != zlib.ContentArticle {
+		return nil, fmt.Errorf("invalid search type %q: use book or article", catalog)
+	}
 	exts, _ := cmd.Flags().GetStringArray("ext")
 	formats, _ := cmd.Flags().GetStringArray("format")
 	exts = append(exts, formats...)
-	if !cmd.Flags().Changed("ext") && !cmd.Flags().Changed("format") {
+	if catalog == zlib.ContentBook && !cmd.Flags().Changed("ext") && !cmd.Flags().Changed("format") {
 		defaults, err := defaultSearchOptions()
 		if err != nil {
 			return nil, err
@@ -222,7 +234,7 @@ func searchOptsFromFlags(cmd *cobra.Command) (*zlib.SearchOptions, error) {
 	langs, _ := cmd.Flags().GetStringArray("language")
 	exact, _ := cmd.Flags().GetBool("exact")
 	orderRaw, _ := cmd.Flags().GetString("order")
-	return searchOptions(searchFilterValues{
+	opts, err := searchOptions(searchFilterValues{
 		Extensions: exts,
 		Languages:  langs,
 		FromYear:   from,
@@ -230,9 +242,20 @@ func searchOptsFromFlags(cmd *cobra.Command) (*zlib.SearchOptions, error) {
 		Exact:      exact,
 		Order:      orderRaw,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if catalog == zlib.ContentArticle {
+		if opts == nil {
+			opts = &zlib.SearchOptions{}
+		}
+		opts.ContentType = catalog
+	}
+	return opts, nil
 }
 
 func init() {
+	searchCmd.Flags().String("type", "book", "Search catalog: book or article")
 	searchCmd.Flags().IntP("page", "p", 1, "Page number")
 	searchCmd.Flags().IntP("count", "n", defaultSearchPageSize, "Results per page")
 	addDestDirFlag(searchCmd)

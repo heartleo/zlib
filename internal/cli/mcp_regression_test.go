@@ -269,6 +269,7 @@ func TestMCPErrorsPreserveOriginalCause(t *testing.T) {
 
 func TestSearchFlagsAndMCPShareNormalization(t *testing.T) {
 	cmd := &cobra.Command{}
+	cmd.Flags().String("type", "book", "")
 	cmd.Flags().StringArray("ext", []string{" .epub ", "EPUB"}, "")
 	cmd.Flags().StringArray("format", []string{" pdf "}, "")
 	cmd.Flags().StringArray("language", []string{" English ", ""}, "")

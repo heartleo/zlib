@@ -5,7 +5,7 @@
 Complete the [quick start](../README.md#quick-start) first. Book commands use your
 saved Z-Library session.
 
-Run `zlib tui` in a terminal for the persistent shell: type a query or use `/` to
+Run `zlib tui` in a terminal for the persistent shell. Press `/` to
 choose a command. See [terminal controls](tui.md). The commands below also work
 directly, including in scripts.
 
@@ -29,6 +29,26 @@ zlib search "civilized to death" --full-title
 
 `--ext` is repeatable; `--format` is its alias. `--full-title` prevents title
 truncation in the table. Use `--json --count 10` for [scripts and agents](agents.md).
+
+### Articles
+
+Search defaults to `--type book`, even for a DOI. Use `--type article` to
+search by keyword, DOI, or a link to `doi.org` or `dx.doi.org`.
+
+```sh
+zlib search --type article "machine learning"
+zlib search --type article "https://doi.org/10.1234/example" --json
+zlib search --type article
+```
+
+Without a query, the last command opens the form with Articles selected.
+Article searches ignore `ZLIB_SEARCH_EXTENSIONS`. Use `--ext` or `--format`
+to request a specific format.
+
+The table shows the DOI below the title when available. JSON keeps the
+`books` array and reports `content_type` and `doi` on each article with a DOI.
+Pass the result's `id` to `zlib download`. Article downloads preserve the
+original file without adding metadata.
 
 ## Download a result
 

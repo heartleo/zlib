@@ -69,7 +69,11 @@ func (m searchSelectModel) positionLabel() string {
 	if len(m.books) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Book %d of %d", min(max(0, m.cursor), len(m.books)-1)+1, len(m.books))
+	label := "Book"
+	if m.articles() || (m.cursor >= 0 && m.cursor < len(m.books) && m.books[m.cursor].ContentType == zlib.ContentArticle) {
+		label = "Article"
+	}
+	return fmt.Sprintf("%s %d of %d", label, min(max(0, m.cursor), len(m.books)-1)+1, len(m.books))
 }
 
 // joinStatus joins the non-empty parts of a list status line.
@@ -110,7 +114,8 @@ func (m searchSelectModel) feedViewWith(column, empty, status, navigation string
 	if len(m.books) == 0 {
 		help := navigation + m.exitHint()
 		if strings.Contains(navigation, "/ search") {
-			lines = append(lines, ansi.Truncate("No books found for this search.", width, "…"), ansi.Truncate("Try another title, author, or ISBN.", width, "…"), "")
+			message, hint := m.emptySearch(false)
+			lines = append(lines, ansi.Truncate(message, width, "…"), ansi.Truncate(hint, width, "…"), "")
 			help = "/ search · " + m.exitHint()
 			if m.inShell {
 				help = "Ctrl+F search · " + m.exitHint()
@@ -129,7 +134,29 @@ func (m searchSelectModel) feedViewWith(column, empty, status, navigation string
 
 	if m.detailOpen {
 		book := m.selectedBook()
-		return "Book details\n\n" + selectedBookCardWithCover(book, width, height, m.details.coverView(m.selectedBookRef(), book.Cover)) + "\n\n" + "Enter download · s Send to Kindle · Esc back"
+		heading := "Book details"
+		if book.ContentType == zlib.ContentArticle {
+			heading = "Article details"
+		}
+		inner, _ := bookCardLayout(book, width, height)
+		doi := book.DOI
+		wrapDOI := doi != "" && ansi.StringWidth("DOI: "+doi) > inner
+		if wrapDOI {
+			book.DOI = ""
+		}
+		card := selectedBookCardWithCover(book, width, height, m.details.coverView(m.selectedBookRef(), book.Cover))
+		help := "Enter download · s Send to Kindle · Esc back"
+		if wrapDOI {
+			rows, visible := doiRows(doi, width, height)
+			start := min(m.details.doiOffset, max(0, len(rows)-visible))
+			card += "\n" + strings.Join(rows[start:min(len(rows), start+visible)], "\n")
+			if len(rows) > visible {
+				help = fmt.Sprintf("↑/↓ DOI %d/%d · Esc back", start+1, len(rows)-visible+1)
+			}
+		} else {
+			card += "\n"
+		}
+		return heading + "\n\n" + card + "\n" + help
 	}
 	showCard := m.hasBookCard()
 	if showCard {
@@ -299,12 +326,17 @@ func selectedBookCardBorder(book zlib.Book, width, height int) string {
 	return selectedBookCardWithCover(book, width, height, "")
 }
 
-func selectedBookCardWithCover(book zlib.Book, width, height int, cover string) string {
+func bookCardLayout(book zlib.Book, width, height int) (int, bool) {
 	inner := max(1, width-6)
-	showCover := coverFits(width, height)
+	showCover := coverFits(width, height) && (book.ContentType != zlib.ContentArticle || book.Cover != "")
 	if showCover {
 		inner -= coverWidth + 2
 	}
+	return inner, showCover
+}
+
+func selectedBookCardWithCover(book zlib.Book, width, height int, cover string) string {
+	inner, showCover := bookCardLayout(book, width, height)
 	accent := lipgloss.NewStyle().Foreground(currentTheme.Accent).Bold(true)
 	primary := lipgloss.NewStyle().Foreground(currentTheme.Title)
 	muted := lipgloss.NewStyle().Foreground(currentTheme.Muted)
@@ -334,7 +366,11 @@ func selectedBookCardWithCover(book zlib.Book, width, height int, cover string) 
 	lines = append(lines, muted.Render(ansi.Truncate(strings.Join(details, " · "), inner, "…")))
 	if selectedBookCardRows(width, height) == 8 {
 		details = details[:0]
-		for _, value := range []string{book.Language, book.Publisher} {
+		metadata := []string{book.Language, book.Publisher}
+		if book.DOI != "" {
+			metadata = []string{"DOI: " + book.DOI}
+		}
+		for _, value := range metadata {
 			if value = bookCell(value); value != "" {
 				details = append(details, value)
 			}
@@ -370,13 +406,21 @@ func selectedBookCardWithCover(book zlib.Book, width, height int, cover string) 
 				}
 				lines = append(lines, muted.Render(ansi.Truncate(value, inner, "…")))
 			}
-			lines = append(lines, line(field("ISBN 10", book.ISBN10)), line(field("ISBN 13", book.ISBN13)))
+			if book.ContentType == zlib.ContentArticle {
+				lines = append(lines, line(field("DOI", book.DOI)), "")
+			} else {
+				lines = append(lines, line(field("ISBN 10", book.ISBN10)), line(field("ISBN 13", book.ISBN13)))
+			}
 		} else {
 			lines = append(lines,
 				line(field("Year", book.Year), field("Edition", book.Edition), field("Pages", book.Pages)),
 				line(field("Language", book.Language), field("Publisher", book.Publisher)),
 			)
-			lines = append(lines, line(category), line(field("ISBN 10", book.ISBN10), field("ISBN 13", book.ISBN13)))
+			identifier := line(field("ISBN 10", book.ISBN10), field("ISBN 13", book.ISBN13))
+			if book.ContentType == zlib.ContentArticle {
+				identifier = line(field("DOI", book.DOI))
+			}
+			lines = append(lines, line(category), identifier)
 		}
 	}
 	lines = append(lines, muted.Render(ansi.Truncate("ID: "+bookCommandID(book), inner, "…")))
@@ -386,6 +430,28 @@ func selectedBookCardWithCover(book zlib.Book, width, height int, cover string) 
 	}
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(currentTheme.Accent).
 		Padding(0, 1).Width(width - 2).Render(body)
+}
+
+// The details view reserves two heading rows and one row for controls.
+func doiRows(doi string, width, height int) ([]string, int) {
+	rows := strings.Split(ansi.Hardwrap("DOI: "+bookCell(doi), max(1, width), true), "\n")
+	return rows, max(1, height-selectedBookCardRows(width, height)-3)
+}
+
+func (d *bookDetailState) scrollDOI(key, doi string, width, height int) {
+	if key == "up" {
+		d.doiOffset = max(0, d.doiOffset-1)
+		return
+	}
+	rows, visible := doiRows(doi, width, height)
+	d.doiOffset = min(d.doiOffset+1, max(0, len(rows)-visible))
+}
+
+func downloadPrompt(kind zlib.ContentType) string {
+	if kind == zlib.ContentArticle {
+		return "Download article?"
+	}
+	return "Download book?"
 }
 
 func feedBookMetadata(book zlib.Book) string {
