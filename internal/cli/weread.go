@@ -410,7 +410,7 @@ func completePlainLogin(ctx context.Context, c *weread.Client, qr weread.QRCode,
 		b, readErr := term.ReadPassword(os.Stdin.Fd())
 		fmt.Fprintln(status)
 		if readErr != nil {
-			return err
+			return fmt.Errorf("read verification code: %w", readErr)
 		}
 		code = strings.TrimSpace(string(b))
 	}

@@ -1,6 +1,7 @@
 package weread
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -86,6 +88,84 @@ func TestWebLoginAndImport(t *testing.T) {
 	result, err := c.ImportBook(t.Context(), writeBook(t, "Test book.epub", "fixture"), nil)
 	if err != nil || result.BookID != "CB_fixture" || puts != 1 || notifications != 2 {
 		t.Fatalf("result=%+v err=%v puts=%d notifications=%d", result, err, puts, notifications)
+	}
+}
+
+func TestWebLoginRetriesTimedOutPoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		polls := 0
+		c := NewClient(WithTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			switch r.URL.Path {
+			case "/api/auth/getLoginUid":
+				writeJSON(w, map[string]string{"uid": "ticket"})
+			case "/api/auth/getLoginInfo":
+				if r.URL.Query().Get("uid") != "ticket" {
+					t.Fatal("lost the original login ticket")
+				}
+				polls++
+				if polls == 1 {
+					<-r.Context().Done()
+					return nil, r.Context().Err()
+				}
+				http.SetCookie(w, &http.Cookie{Name: "wr_vid", Value: "42", Path: "/"})
+				http.SetCookie(w, &http.Cookie{Name: "wr_skey", Value: "fixture", Path: "/"})
+				writeJSON(w, map[string]bool{"succeed": true})
+			default:
+				t.Fatalf("unexpected path %q", r.URL.Path)
+			}
+			return w.Result(), nil
+		})))
+		qr, err := c.RequestQRCode(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.WaitForConfirmation(t.Context(), qr, ""); err != nil {
+			t.Fatal(err)
+		}
+		if polls != 2 || !c.Credentials().Valid() {
+			t.Fatalf("expected a confirmed login on the second poll, got %d polls", polls)
+		}
+	})
+}
+
+func TestWebLoginStopsPolling(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"caller deadline", context.DeadlineExceeded},
+		{"caller cancellation", context.Canceled},
+		{"ticket expiry", ErrQRExpired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				c := NewClient(WithTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					w := httptest.NewRecorder()
+					if r.URL.Path == "/api/auth/getLoginUid" {
+						writeJSON(w, map[string]string{"uid": "ticket"})
+						return w.Result(), nil
+					}
+					if tc.want == context.Canceled {
+						cancel()
+					}
+					<-r.Context().Done()
+					return nil, r.Context().Err()
+				})))
+				qr, err := c.RequestQRCode(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.want == ErrQRExpired {
+					qr.expires = time.Now().Add(time.Second)
+				}
+				if err := c.WaitForConfirmation(ctx, qr, ""); !errors.Is(err, tc.want) {
+					t.Fatalf("got %v, want %v", err, tc.want)
+				}
+			})
+		})
 	}
 }
 

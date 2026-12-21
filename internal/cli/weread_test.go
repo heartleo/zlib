@@ -164,6 +164,38 @@ func TestWeReadErrorsMapToExitCodesAndHints(t *testing.T) {
 	}
 }
 
+func TestWeReadLoginReportsVerificationCodeReadFailure(t *testing.T) {
+	isolateConfigHome(t)
+	fakeWeReadAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/getLoginUid":
+			fmt.Fprint(w, `{"uid":"ticket"}`)
+		case "/api/auth/getLoginInfo":
+			fmt.Fprint(w, `{"logicCode":"NEED_OTP"}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	defer reader.Close()
+	original := os.Stdin
+	os.Stdin = reader
+	defer func() { os.Stdin = original }()
+
+	defer resetFlag(t, "weread", "login", "qr-png")
+	_, err = executeRootForTest(t, "weread", "login", "--qr-png")
+	if err == nil || errors.Is(err, weread.ErrOTPRequired) || !strings.Contains(err.Error(), "read verification code") {
+		t.Fatalf("expected a verification code read error, got %v", err)
+	}
+	if _, err := config.LoadWeRead(); !errors.Is(err, weread.ErrNotLoggedIn) {
+		t.Fatalf("expected no saved login, got %v", err)
+	}
+}
+
 func TestRenderQRDrawsEvenRows(t *testing.T) {
 	art, err := renderQR("https://weread.qq.com/web/confirm?uid=0123456789abcdef")
 	if err != nil {

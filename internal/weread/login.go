@@ -75,7 +75,7 @@ func (c *Client) WaitForConfirmation(ctx context.Context, qr QRCode, otp string)
 	if qr.uid == "" || qr.jar == nil || !time.Now().Before(qr.expires) {
 		return ErrQRExpired
 	}
-	ctx, cancel := context.WithDeadline(ctx, qr.expires)
+	ctx, cancel := context.WithDeadlineCause(ctx, qr.expires, ErrQRExpired)
 	defer cancel()
 	query := url.Values{"uid": {qr.uid}, "otp": {otp}}
 	for {
@@ -86,8 +86,12 @@ func (c *Client) WaitForConfirmation(ctx context.Context, qr QRCode, otp string)
 		poll, stop := context.WithTimeout(ctx, 65*time.Second)
 		err := c.loginGet(poll, qr.jar, "/api/auth/getLoginInfo", query, &reply)
 		stop()
-		if ctx.Err() == context.DeadlineExceeded {
-			return ErrQRExpired
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
+		// Only the individual poll timed out. The ticket is still valid.
+		if errors.Is(err, context.DeadlineExceeded) {
+			continue
 		}
 		if err != nil {
 			return err
@@ -125,10 +129,7 @@ func (c *Client) WaitForConfirmation(ctx context.Context, qr QRCode, otp string)
 		case "LOGIN_TIMEOUT":
 			select {
 			case <-ctx.Done():
-				if ctx.Err() == context.Canceled {
-					return ctx.Err()
-				}
-				return ErrQRExpired
+				return context.Cause(ctx)
 			case <-time.After(time.Second):
 			}
 		default:
