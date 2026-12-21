@@ -21,6 +21,7 @@ type bookDetailResultMsg struct {
 }
 
 type bookDetailState struct {
+	doiOffset       int
 	coverImages     map[string]image.Image
 	covers          map[string]string
 	coverPending    map[string]bool
@@ -90,6 +91,9 @@ func (d bookDetailState) book(ref string, fallback zlib.Book) zlib.Book {
 		return fallback
 	}
 	book := result.book
+	if book.ContentType != "" {
+		fallback.ContentType = book.ContentType
+	}
 	if book.Name != "" {
 		fallback.Name = book.Name
 	}
@@ -102,7 +106,7 @@ func (d bookDetailState) book(ref string, fallback zlib.Book) zlib.Book {
 	}{
 		{&fallback.Cover, book.Cover}, {&fallback.Extension, book.Extension}, {&fallback.Size, book.Size},
 		{&fallback.Year, book.Year}, {&fallback.Edition, book.Edition},
-		{&fallback.Pages, book.Pages}, {&fallback.Language, book.Language},
+		{&fallback.DOI, book.DOI}, {&fallback.Pages, book.Pages}, {&fallback.Language, book.Language},
 		{&fallback.Publisher, book.Publisher}, {&fallback.Categories, book.Categories},
 		{&fallback.ISBN, book.ISBN}, {&fallback.ISBN10, book.ISBN10},
 		{&fallback.ISBN13, book.ISBN13},

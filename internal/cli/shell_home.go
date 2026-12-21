@@ -20,7 +20,7 @@ var homeLetterforms = [4][5]string{
 type homeShortcut struct{ name, label string }
 
 var signedInShortcuts = []homeShortcut{
-	{"search", "Search books"}, {"favorites", "Saved books"},
+	{"search", "Search books or articles"}, {"favorites", "Saved books"},
 	{"recommended", "Recommended"}, {"history", "Download history"},
 	{"config", "Settings"}, {"kindle", "Send to Kindle"},
 }

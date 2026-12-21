@@ -12,6 +12,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/x/ansi"
 	zlib "github.com/heartleo/zlib/internal/zlib"
 )
@@ -40,7 +41,18 @@ var searchFormats = []zlib.Extension{
 	zlib.ExtFB2, zlib.ExtDJVU, zlib.ExtDJV, zlib.ExtRTF, zlib.ExtTXT, zlib.ExtLIT,
 }
 
-const searchFilterFields = 8
+const (
+	fieldQuery = iota
+	fieldFromYear
+	fieldToYear
+	fieldLanguages
+	fieldFormats
+	fieldExact
+	fieldSort
+	fieldSubmit
+	fieldCatalog
+	searchFilterFields
+)
 
 // searchFilterForm shows every filter in a compact form. Long choice lists open
 // a picker while keeping the other field values in the model.
@@ -50,23 +62,25 @@ type searchFilterForm struct {
 	input                                textinput.Model
 	query, yearFrom, yearTo              string
 	languages                            []zlib.Language
-	extensions                           []zlib.Extension
+	extensions, otherFormats             []zlib.Extension
+	articles                             bool
 	exact                                bool
 	order                                zlib.OrderOption
 	message                              string
 	messageField                         int // field the validation message belongs to
 	accepted                             bool
 	editing                              bool
+	copyNotice                           string
 }
 
 func newSearchFilterForm(query string, opts *zlib.SearchOptions) searchFilterForm {
 	m := searchFilterForm{width: 80, height: 24, picker: -1, query: query}
 	m.input = textinput.New()
 	m.input.Prompt = "> "
-	m.input.Placeholder = "Title, author, or ISBN"
 	m.input.KeyMap.Paste.SetKeys("ctrl+v", "ctrl+shift+v", "shift+insert")
 	m.input.SetWidth(70)
 	if opts != nil {
+		m.articles = opts.ContentType == zlib.ContentArticle
 		m.exact, m.order = opts.Exact, opts.Order
 		m.languages = slices.Clone(opts.Languages)
 		m.extensions = slices.Clone(opts.Extensions)
@@ -77,20 +91,66 @@ func newSearchFilterForm(query string, opts *zlib.SearchOptions) searchFilterFor
 			m.yearTo = strconv.Itoa(opts.ToYear)
 		}
 	}
-	m.startEdit()
+	if query == "" && !m.articles {
+		m.cursor = fieldCatalog
+	} else {
+		m.startEdit()
+	}
 	return m
 }
 
-func (m searchFilterForm) Init() tea.Cmd { return m.input.Focus() }
+func (m searchFilterForm) queryHint() string {
+	if m.articles {
+		return "Title, author, or DOI"
+	}
+	return "Title, author, or ISBN"
+}
+
+func (m *searchFilterForm) selectCatalog(articles bool) {
+	if m.articles == articles {
+		return
+	}
+	m.articles = articles
+	m.extensions, m.otherFormats = m.otherFormats, m.extensions
+	if m.messageField == fieldQuery {
+		m.message = ""
+	}
+}
+
+func (m searchFilterForm) moveFocus(delta int) (tea.Model, tea.Cmd) {
+	m.finishEdit()
+	m.picker = -1
+	m.cursor = (m.cursor + delta + searchFilterFields) % searchFilterFields
+	if m.cursor <= fieldToYear {
+		return m, m.startEdit()
+	}
+	return m, nil
+}
+
+type queryCopyResult struct {
+	query string
+	err   error
+}
+
+func copyQuery(query string, write func(string) error) tea.Cmd {
+	return func() tea.Msg { return queryCopyResult{query: query, err: write(query)} }
+}
+
+func (m searchFilterForm) Init() tea.Cmd {
+	if !m.editing {
+		return nil
+	}
+	return m.input.Focus()
+}
 
 func (m *searchFilterForm) startEdit() tea.Cmd {
 	m.editing = true
 	// Years are edited in place, inside the value column of their row.
 	m.input.Prompt = ""
 	m.input.Placeholder = "Any year"
-	if m.cursor == 0 {
+	if m.cursor == fieldQuery {
 		m.input.Prompt = "> "
-		m.input.Placeholder = "Title, author, or ISBN"
+		m.input.Placeholder = m.queryHint()
 	}
 	m.input.SetWidth(m.inputWidth())
 	m.input.SetValue([]string{m.query, m.yearFrom, m.yearTo}[m.cursor])
@@ -103,11 +163,11 @@ func (m *searchFilterForm) finishEdit() {
 		return
 	}
 	switch m.cursor {
-	case 0:
+	case fieldQuery:
 		m.query = m.input.Value()
-	case 1:
+	case fieldFromYear:
 		m.yearFrom = m.input.Value()
-	case 2:
+	case fieldToYear:
 		m.yearTo = m.input.Value()
 	}
 	if m.cursor == m.messageField {
@@ -119,19 +179,19 @@ func (m *searchFilterForm) finishEdit() {
 
 func (m searchFilterForm) options() (string, []string) {
 	switch m.picker {
-	case 3:
+	case fieldLanguages:
 		out := make([]string, len(searchLanguages))
 		for i, v := range searchLanguages {
 			out[i] = languageLabel(v)
 		}
 		return "Languages", out
-	case 4:
+	case fieldFormats:
 		out := make([]string, len(searchFormats))
 		for i, v := range searchFormats {
 			out[i] = v.String()
 		}
 		return "Formats", out
-	case 6:
+	case fieldSort:
 		out := make([]string, len(searchSorts))
 		for i, v := range searchSorts {
 			out[i] = v.label
@@ -142,16 +202,32 @@ func (m searchFilterForm) options() (string, []string) {
 }
 
 func (m searchFilterForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if result, ok := msg.(queryCopyResult); ok {
+		if m.cursor == fieldQuery && m.editing && result.query == m.input.Value() {
+			m.copyNotice = "Copied"
+			if result.err != nil {
+				m.copyNotice = "Copy failed"
+			}
+		}
+		return m, nil
+	}
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width, m.height = size.Width, size.Height
 		m.input.SetWidth(m.inputWidth())
 		return m, nil
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok {
+		m.copyNotice = ""
+		switch k.String() {
+		case "tab":
+			return m.moveFocus(1)
+		case "shift+tab":
+			return m.moveFocus(-1)
+		}
 		if m.picker >= 0 {
 			_, options := m.options()
 			switch k.String() {
-			case "esc", "ctrl+c", "tab":
+			case "esc", "ctrl+c":
 				m.picker = -1
 			case "up", "k":
 				m.choice = (m.choice - 1 + len(options)) % len(options)
@@ -159,21 +235,21 @@ func (m searchFilterForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.choice = (m.choice + 1) % len(options)
 			case "space", "enter":
 				switch m.picker {
-				case 3:
+				case fieldLanguages:
 					value := searchLanguages[m.choice]
 					if i := slices.Index(m.languages, value); i >= 0 {
 						m.languages = slices.Delete(m.languages, i, i+1)
 					} else {
 						m.languages = append(m.languages, value)
 					}
-				case 4:
+				case fieldFormats:
 					value := searchFormats[m.choice]
 					if i := slices.Index(m.extensions, value); i >= 0 {
 						m.extensions = slices.Delete(m.extensions, i, i+1)
 					} else {
 						m.extensions = append(m.extensions, value)
 					}
-				case 6:
+				case fieldSort:
 					m.order = searchSorts[m.choice].value
 					m.picker = -1
 				}
@@ -181,61 +257,77 @@ func (m searchFilterForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch k.String() {
+		case "ctrl+y", "ctrl+shift+c":
+			if m.cursor == fieldQuery && m.editing {
+				query := m.input.Value()
+				if query == "" {
+					m.copyNotice = "Nothing to copy"
+					return m, nil
+				}
+				return m, copyQuery(query, clipboard.WriteAll)
+			}
 		case "esc", "ctrl+c":
 			return m, tea.Quit
 		case "ctrl+s":
 			m.finishEdit()
 			return m, m.submit()
-		case "tab", "shift+tab":
-			m.finishEdit()
-			if k.String() == "tab" {
-				m.cursor = (m.cursor + 1) % searchFilterFields
-			} else {
-				m.cursor = (m.cursor - 1 + searchFilterFields) % searchFilterFields
-			}
-			if m.cursor <= 2 {
-				return m, m.startEdit()
-			}
-			return m, nil
 		case "enter":
-			if m.editing {
-				m.finishEdit()
-				m.cursor = (m.cursor + 1) % searchFilterFields
-				if m.cursor <= 2 {
-					return m, m.startEdit()
-				}
-				return m, nil
+			if m.editing || m.cursor == fieldCatalog {
+				return m.moveFocus(1)
 			}
 			switch m.cursor {
-			case 0, 1, 2:
+			case fieldQuery, fieldFromYear, fieldToYear:
 				return m, m.startEdit()
-			case 3, 4, 6:
+			case fieldLanguages, fieldFormats, fieldSort:
 				m.picker, m.choice, m.choiceOffset = m.cursor, 0, 0
-			case 5:
+			case fieldExact:
 				m.exact = !m.exact
-			case 7:
+			case fieldSubmit:
 				return m, m.submit()
 			}
 			return m, nil
+		case "left", "right":
+			if m.cursor == fieldCatalog {
+				m.selectCatalog(k.String() == "right")
+				return m, nil
+			}
 		case "space":
-			if !m.editing && m.cursor == 5 {
+			if m.cursor == fieldCatalog {
+				m.selectCatalog(!m.articles)
+				return m, nil
+			}
+			if !m.editing && m.cursor == fieldExact {
 				m.exact = !m.exact
 				return m, nil
 			}
 		case "up", "down":
 			if !m.editing {
 				if k.String() == "up" {
-					m.cursor = (m.cursor - 1 + searchFilterFields) % searchFilterFields
-				} else {
-					m.cursor = (m.cursor + 1) % searchFilterFields
+					return m.moveFocus(-1)
 				}
-				return m, nil
+				return m.moveFocus(1)
 			}
+		}
+	}
+	// Keep type-to-search and paste available from the initial catalog row.
+	if m.cursor == fieldCatalog {
+		k, pressed := msg.(tea.KeyPressMsg)
+		_, pasted := msg.(tea.PasteMsg)
+		if pasted || (pressed && (k.Text != "" || keys.Matches(k, m.input.KeyMap.Paste))) {
+			m.cursor = fieldQuery
+			m.startEdit()
 		}
 	}
 	if m.editing {
 		var cmd tea.Cmd
+		var before string
+		if m.copyNotice != "" {
+			before = m.input.Value()
+		}
 		m.input, cmd = m.input.Update(msg)
+		if m.copyNotice != "" && before != m.input.Value() {
+			m.copyNotice = ""
+		}
 		return m, cmd
 	}
 	return m, nil
@@ -243,18 +335,21 @@ func (m searchFilterForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *searchFilterForm) submit() tea.Cmd {
 	if strings.TrimSpace(m.query) == "" {
-		return m.reject(0, "Enter a title, author, or ISBN")
+		if m.articles {
+			return m.reject(fieldQuery, "Enter a title, author, or DOI")
+		}
+		return m.reject(fieldQuery, "Enter a title, author, or ISBN")
 	}
 	from, err := parseSearchYear(m.yearFrom)
 	if err != nil {
-		return m.reject(1, "Year from must be a four-digit year")
+		return m.reject(fieldFromYear, "Year from must be a four-digit year")
 	}
 	to, err := parseSearchYear(m.yearTo)
 	if err != nil {
-		return m.reject(2, "Year to must be a four-digit year")
+		return m.reject(fieldToYear, "Year to must be a four-digit year")
 	}
 	if from > 0 && to > 0 && from > to {
-		return m.reject(1, "Year from must be before year to")
+		return m.reject(fieldFromYear, "Year from must be before year to")
 	}
 	m.message = ""
 	m.accepted = true
@@ -282,7 +377,11 @@ func parseSearchYear(value string) (int, error) {
 func (m searchFilterForm) searchOptions() *zlib.SearchOptions {
 	from, _ := parseSearchYear(m.yearFrom)
 	to, _ := parseSearchYear(m.yearTo)
-	return &zlib.SearchOptions{FromYear: from, ToYear: to, Languages: slices.Clone(m.languages), Extensions: slices.Clone(m.extensions), Exact: m.exact, Order: m.order}
+	var kind zlib.ContentType
+	if m.articles {
+		kind = zlib.ContentArticle
+	}
+	return &zlib.SearchOptions{ContentType: kind, FromYear: from, ToYear: to, Languages: slices.Clone(m.languages), Extensions: slices.Clone(m.extensions), Exact: m.exact, Order: m.order}
 }
 
 func (m searchFilterForm) View() tea.View {
@@ -310,28 +409,45 @@ func (m searchFilterForm) View() tea.View {
 		}
 	}
 
+	marker := "  "
+	if m.cursor == fieldCatalog {
+		marker = focusLabel.Render("> ")
+	}
+	books, articles := "● Books", "○ Articles"
+	if m.articles {
+		books, articles = "○ Books", "● Articles"
+	}
+	buttons := renderActionButton(books, !m.articles, false) + " " + renderActionButton(articles, m.articles, false)
+	if ansi.StringWidth(buttons)+7 > width {
+		buttons = books + "  " + articles
+	}
+	add(fieldCatalog, ansi.Truncate(marker+label.Render("Type")+" "+buttons, width, "…"))
+
 	// Query: a labelled prompt box, like a chat composer, when rows allow it.
 	queryLabel := label.Render("Query")
-	if m.cursor == 0 {
+	if m.cursor == fieldQuery {
 		queryLabel = focusLabel.Render("Query")
+		if m.editing {
+			queryLabel += "  " + muted.Render("Editing")
+		}
 	}
 	prompt := value.Render("> " + m.query)
 	if m.query == "" {
-		prompt = muted.Render("> Title, author, or ISBN")
+		prompt = muted.Render("> " + m.queryHint())
 	}
-	if m.cursor == 0 && m.editing {
+	if m.cursor == fieldQuery && m.editing {
 		prompt = m.input.View()
 	}
 	if m.queryBoxed() {
 		border := currentTheme.Muted
-		if m.cursor == 0 {
+		if m.cursor == fieldQuery {
 			border = currentTheme.Accent
 		}
 		box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border).
 			Padding(0, 1).Width(width).Render(ansi.Truncate(prompt, max(1, width-4), "…"))
-		add(0, append([]string{queryLabel}, strings.Split(box, "\n")...)...)
+		add(fieldQuery, append([]string{queryLabel}, strings.Split(box, "\n")...)...)
 	} else {
-		add(0, queryLabel, ansi.Truncate(prompt, width, "…"))
+		add(fieldQuery, queryLabel, ansi.Truncate(prompt, width, "…"))
 	}
 
 	opts := m.searchOptions()
@@ -359,26 +475,26 @@ func (m searchFilterForm) View() tea.View {
 			add(field, ansi.Truncate("  "+label.Render(name)+pad+styled, width, "…"))
 		}
 	}
-	row(1, "Year from", cmp.Or(m.yearFrom, "Any"), m.yearFrom == "")
-	row(2, "Year to", cmp.Or(m.yearTo, "Any"), m.yearTo == "")
+	row(fieldFromYear, "Year from", cmp.Or(m.yearFrom, "Any"), m.yearFrom == "")
+	row(fieldToYear, "Year to", cmp.Or(m.yearTo, "Any"), m.yearTo == "")
 	langs := make([]string, len(m.languages))
 	for i, v := range m.languages {
 		langs[i] = languageLabel(v)
 	}
-	row(3, "Languages", cmp.Or(strings.Join(langs, ", "), "Any"), len(langs) == 0)
+	row(fieldLanguages, "Languages", cmp.Or(strings.Join(langs, ", "), "Any"), len(langs) == 0)
 	fmts := make([]string, len(m.extensions))
 	for i, v := range m.extensions {
 		fmts[i] = v.String()
 	}
-	row(4, "Formats", cmp.Or(strings.Join(fmts, ", "), "Any"), len(fmts) == 0)
+	row(fieldFormats, "Formats", cmp.Or(strings.Join(fmts, ", "), "Any"), len(fmts) == 0)
 	exact := "[ ]"
 	if m.exact {
 		exact = "[x]"
 	}
-	row(5, "Exact match", exact, !m.exact)
-	row(6, "Sort by", sortLabel(m.order), m.order == "")
+	row(fieldExact, "Exact match", exact, !m.exact)
+	row(fieldSort, "Sort by", sortLabel(m.order), m.order == "")
 	body = append(body, "")
-	add(7, renderActionButton("Search", m.cursor == 7, false))
+	add(fieldSubmit, renderActionButton("Search", m.cursor == fieldSubmit, false))
 
 	visible := max(1, m.height-6)
 	if len(body) > visible {
@@ -386,8 +502,18 @@ func (m searchFilterForm) View() tea.View {
 		start := min(max(0, focusEnd-visible+1), focusStart, len(body)-visible)
 		body = body[start : start+visible]
 	}
-	return screenView(m.width, m.height, "Search books", "Set filters, then search", strings.Join(body, "\n"),
-		ansi.Truncate(searchFieldHelp[m.cursor], max(1, m.width), "…"),
+	help := searchFieldHelp[m.cursor]
+	if m.cursor == fieldQuery {
+		help = "Ctrl+Y copy · Ctrl+V paste · Shift+Tab select type"
+		if m.copyNotice != "" {
+			help = m.copyNotice + " · " + help
+		}
+		if !m.editing {
+			help = "Enter to edit"
+		}
+	}
+	return screenView(m.width, m.height, "Search", "Set filters, then search", strings.Join(body, "\n"),
+		ansi.Truncate(help, max(1, m.width), "…"),
 		uiKey("ctrl+s", "search"), uiKey("tab", "next"), uiKey("enter", "edit / select"), uiKey("esc", "back"))
 }
 
@@ -395,7 +521,7 @@ func (m searchFilterForm) View() tea.View {
 const searchLabelWidth = 12
 
 var searchFieldHelp = [searchFilterFields]string{
-	"Required · title, author, or ISBN",
+	"", // Query help follows the selected catalog.
 	"Four-digit year · leave blank for any",
 	"Four-digit year · leave blank for any",
 	"Enter to choose · pick several or none",
@@ -403,6 +529,7 @@ var searchFieldHelp = [searchFilterFields]string{
 	"Space toggles · match the query as a phrase",
 	"Enter to choose the result order",
 	"Enter or Ctrl+S runs the search",
+	"←/→ type · Tab next · Shift+Tab back",
 }
 
 // formWidth caps the form so long rows stay readable on wide terminals.
@@ -422,7 +549,7 @@ func (m searchFilterForm) queryBoxed() bool {
 
 func (m searchFilterForm) inputWidth() int {
 	width := m.formWidth()
-	if m.cursor != 0 {
+	if m.cursor != fieldQuery {
 		return max(1, width-2-searchLabelWidth-1)
 	}
 	if m.queryBoxed() {
@@ -523,13 +650,13 @@ func (m searchFilterForm) pickerView() tea.View {
 	rows := make([]string, 0, visible)
 	for i := start; i < min(len(options), start+visible); i++ {
 		mark := "[ ] "
-		if m.picker == 3 && slices.Contains(m.languages, searchLanguages[i]) || m.picker == 4 && slices.Contains(m.extensions, searchFormats[i]) || m.picker == 6 && m.order == searchSorts[i].value {
+		if m.picker == fieldLanguages && slices.Contains(m.languages, searchLanguages[i]) || m.picker == fieldFormats && slices.Contains(m.extensions, searchFormats[i]) || m.picker == fieldSort && m.order == searchSorts[i].value {
 			mark = "[x] "
 		}
 		rows = append(rows, selectionRow(mark+options[i], i == m.choice, m.width))
 	}
 	bindings := []keys.Binding{uiKey("↑/↓", "choose"), uiKey("space", "toggle"), uiKey("enter", "select"), uiKey("esc", "done")}
-	if m.picker == 6 {
+	if m.picker == fieldSort {
 		bindings = []keys.Binding{uiKey("↑/↓", "choose"), uiKey("enter", "select"), uiKey("esc", "back")}
 	}
 	return screenView(m.width, m.height, title, "", strings.Join(rows, "\n"), "", bindings...)
@@ -546,9 +673,9 @@ func (m searchFilterForm) pickerOverlayView(title string, options []string) tea.
 	rows := []string{onSurface.Foreground(currentTheme.Accent).Bold(true).Render(title), ""}
 	for i := start; i < min(len(options), start+visible); i++ {
 		mark := "[ ] "
-		if m.picker == 3 && slices.Contains(m.languages, searchLanguages[i]) ||
-			m.picker == 4 && slices.Contains(m.extensions, searchFormats[i]) ||
-			m.picker == 6 && m.order == searchSorts[i].value {
+		if m.picker == fieldLanguages && slices.Contains(m.languages, searchLanguages[i]) ||
+			m.picker == fieldFormats && slices.Contains(m.extensions, searchFormats[i]) ||
+			m.picker == fieldSort && m.order == searchSorts[i].value {
 			mark = "[x] "
 		}
 		style := lipgloss.NewStyle().Foreground(currentTheme.Title).Background(currentTheme.Surface).Width(inner)
@@ -563,7 +690,7 @@ func (m searchFilterForm) pickerOverlayView(title string, options []string) tea.
 	// Plain text like the other dialogs' hints: help.ShortHelpView leaves the
 	// space after each key unstyled, which showed as a dark gap on the panel.
 	hints := "↑/↓ choose · space toggle · esc done"
-	if m.picker == 6 {
+	if m.picker == fieldSort {
 		hints = "↑/↓ choose · enter select · esc back"
 	}
 	rows = append(rows, "", onSurface.Foreground(currentTheme.Muted).Render(ansi.Truncate(hints, inner, "…")))

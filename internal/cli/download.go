@@ -106,7 +106,7 @@ func runDownload(m downloadModel, deliver deliveries, cmd *cobra.Command) error 
 		}
 		m.dir = dir
 	}
-	if cmd.Flags().Lookup("no-embed") != nil {
+	if !m.noEmbed && cmd.Flags().Lookup("no-embed") != nil {
 		m.noEmbed, _ = cmd.Flags().GetBool("no-embed")
 	}
 	var dm downloadModel

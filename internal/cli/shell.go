@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,7 +67,9 @@ type shellModel struct {
 	commandErr      error
 	// resume is the command to rerun once the domain page closes, after the
 	// user chose to change domain from a connection error.
-	resume string
+	resume      string
+	resumeForm  *searchFilterForm
+	loginSearch *searchFilterForm // Draft to reopen after a missing session is restored.
 	// pageCmd queues work from resizePage and restore until Update returns.
 	pageCmd tea.Cmd
 }
@@ -101,7 +104,7 @@ func (m *shellModel) notify(tone noticeTone, message string) {
 type shellCommand struct{ name, description string }
 
 var shellCommands = []shellCommand{
-	{"search", "Search books with filters"},
+	{"search", "Search books or articles"},
 	{"favorites", "Show favorite books"},
 	{"recommended", "Show recommended books"},
 	{"most-popular", "Show most popular books"},
@@ -189,6 +192,7 @@ func (m *shellModel) open(kind string, page tea.Model) tea.Cmd {
 	}
 	if kind != "config" {
 		m.resume = ""
+		m.resumeForm = nil
 	}
 	if kind == "download" {
 		if download, ok := page.(downloadModel); ok {
@@ -429,6 +433,10 @@ func (m shellModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.pending = ""
 				m.home()
 				m.status = ""
+				if draft := m.loginSearch; draft != nil {
+					m.loginSearch = nil
+					return m, m.open("search-form", *draft)
+				}
 				if pending != "" {
 					m.input.SetValue(pending)
 					m.input.CursorEnd()
@@ -657,6 +665,9 @@ func (m *shellModel) dispatch(value string) tea.Cmd {
 	m.selection = 0
 	m.paletteOffset = 0
 	m.paletteDraft = ""
+	if name != "login" {
+		m.loginSearch = nil
+	}
 	switch name {
 	case "login":
 		m.loginForm = nil
@@ -810,20 +821,50 @@ func (m *shellModel) openDomainPage(resume string, guide bool) tea.Cmd {
 	return cmd
 }
 
+func (m *shellModel) runSearchForm(form searchFilterForm) tea.Cmd {
+	c, err := loadClient()
+	if err == nil {
+		return m.open("list", form.results(c, false))
+	}
+	m.home()
+	if errors.Is(err, errNotLoggedIn) {
+		// Replaying "/search <query>" would silently switch articles to books.
+		draft := newSearchFilterForm(form.query, form.searchOptions())
+		draft.otherFormats = form.otherFormats
+		m.loginSearch = &draft
+		m.pending = ""
+		m.signedIn = false
+		m.setNotice("Sign in to continue. Press Enter to sign in.")
+	} else {
+		m.setError(shellErrorText(err))
+	}
+	return nil
+}
+
 func (m *shellModel) completed() tea.Cmd {
 	if page, ok := m.page.(domainSwitcher); ok {
 		if resume, wanted := page.domainSwitchRequest(); wanted {
-			return m.switchDomain(resume)
+			cmd := m.switchDomain(resume)
+			if list, ok := page.(searchSelectModel); ok && list.feed == nil && list.feedPage == nil && m.kind == "config" {
+				form := list.refineForm()
+				m.resumeForm = &form
+			}
+			return cmd
 		}
 	}
 	if m.kind == "config" && m.resume != "" {
 		resume := m.resume
+		form := m.resumeForm
+		m.resumeForm = nil
 		m.resume, m.previous = "", nil
 		m.home()
 		if resume == "/login" && loginDomainMissing() {
 			// Backed out without choosing: asking again would trap the user.
 			m.setNotice("No domain chosen. Use /login to pick one.")
 			return nil
+		}
+		if form != nil {
+			return m.runSearchForm(*form)
 		}
 		return m.dispatch(resume)
 	}
@@ -833,14 +874,7 @@ func (m *shellModel) completed() tea.Cmd {
 			m.restore()
 			return nil
 		}
-		c, err := loadClient()
-		if err != nil {
-			m.pending = "/search " + page.query
-			m.home()
-			m.setError(shellErrorText(err))
-			return nil
-		}
-		return m.open("list", newSearchSelectModel(page.query, c, page.searchOptions(), false))
+		return m.runSearchForm(page)
 	case searchSelectModel:
 		if page.selectedID != "" {
 			shortcut := page.kindleShortcut
@@ -860,6 +894,7 @@ func (m *shellModel) completed() tea.Cmd {
 				}
 			}
 			m.download = newDownloadModel(id, "", client)
+			m.download.noEmbed = page.articles()
 			return m.startSelectedDownload(shortcut)
 		}
 	case historySelectModel:
@@ -942,10 +977,10 @@ func (m *shellModel) completed() tea.Cmd {
 			return m.openWeReadLogin()
 		}
 		if page.selectedRetry && page.retry {
-			autoKindle := m.download.autoKindle
+			autoKindle, noEmbed := m.download.autoKindle, m.download.noEmbed
 			directURL, bookName := m.download.directURL, m.download.bookName
 			m.download = newDownloadModel(m.download.id, m.download.dir, m.download.client)
-			m.download.autoKindle = autoKindle
+			m.download.autoKindle, m.download.noEmbed = autoKindle, noEmbed
 			m.download.directURL, m.download.bookName = directURL, bookName
 			return m.open("download", m.download)
 		}
@@ -969,6 +1004,9 @@ func (m *shellModel) completed() tea.Cmd {
 		}
 	case inlineForm:
 		if !page.accepted {
+			if m.kind == "login" {
+				m.loginSearch = nil
+			}
 			if m.kind == "kindle-password" && m.deliveryReturn != nil {
 				return m.returnToDownloadCompletion(noticeInfo, "")
 			}

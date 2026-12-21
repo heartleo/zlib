@@ -70,6 +70,7 @@ func TestSearchFlagsOverrideDefaultFormats(t *testing.T) {
 	t.Setenv(searchExtensionsEnv, "epub,pdf")
 	newCommand := func() *cobra.Command {
 		cmd := &cobra.Command{}
+		cmd.Flags().String("type", "book", "")
 		cmd.Flags().StringArray("ext", nil, "")
 		cmd.Flags().StringArray("format", nil, "")
 		return cmd

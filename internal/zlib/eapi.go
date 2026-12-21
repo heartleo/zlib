@@ -2,6 +2,7 @@ package zlib
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,32 +24,33 @@ const (
 )
 
 type eapiBook struct {
-	ID             any    `json:"id"`
-	Hash           string `json:"hash"`
-	Title          string `json:"title"`
-	Author         string `json:"author"`
-	Year           any    `json:"year"`
-	Publisher      string `json:"publisher"`
-	Identifier     any    `json:"identifier"`
-	ISBN           any    `json:"isbn"`
-	ISBN10         any    `json:"isbn10"`
-	ISBN13         any    `json:"isbn13"`
-	Categories     any    `json:"categories"`
-	Category       any    `json:"category"`
-	Edition        any    `json:"edition"`
-	Pages          any    `json:"pages"`
-	Language       string `json:"language"`
-	Cover          string `json:"cover"`
-	Extension      string `json:"extension"`
-	Filesize       any    `json:"filesize"`
-	FilesizeString string `json:"filesizeString"`
-	Href           string `json:"href"`
-	DownloadPath   string `json:"dl"`
-	Description    string `json:"description"`
-	Date           string `json:"date"`
-	DownloadedAt   string `json:"downloaded_at"`
-	InterestScore  any    `json:"interestScore"`
-	QualityScore   any    `json:"qualityScore"`
+	ContentType    ContentType `json:"content_type"`
+	ID             any         `json:"id"`
+	Hash           string      `json:"hash"`
+	Title          string      `json:"title"`
+	Author         string      `json:"author"`
+	Year           any         `json:"year"`
+	Publisher      string      `json:"publisher"`
+	Identifier     any         `json:"identifier"`
+	ISBN           any         `json:"isbn"`
+	ISBN10         any         `json:"isbn10"`
+	ISBN13         any         `json:"isbn13"`
+	Categories     any         `json:"categories"`
+	Category       any         `json:"category"`
+	Edition        any         `json:"edition"`
+	Pages          any         `json:"pages"`
+	Language       string      `json:"language"`
+	Cover          string      `json:"cover"`
+	Extension      string      `json:"extension"`
+	Filesize       any         `json:"filesize"`
+	FilesizeString string      `json:"filesizeString"`
+	Href           string      `json:"href"`
+	DownloadPath   string      `json:"dl"`
+	Description    string      `json:"description"`
+	Date           string      `json:"date"`
+	DownloadedAt   string      `json:"downloaded_at"`
+	InterestScore  any         `json:"interestScore"`
+	QualityScore   any         `json:"qualityScore"`
 }
 
 type eapiPagination struct {
@@ -116,6 +118,15 @@ func (c *Client) searchEAPIContext(ctx context.Context, query string, page, coun
 		"limit":   {strconv.Itoa(count)},
 	}
 	if opts != nil {
+		switch opts.ContentType {
+		case "", ContentBook:
+			// Omitting the field selects books. An empty form value is rejected.
+		case ContentArticle:
+			values.Set("content_type", string(ContentArticle))
+			values.Set("message", articleQuery(query))
+		default:
+			return SearchResult{}, fmt.Errorf("zlibrary: unknown content type %q", opts.ContentType)
+		}
 		if opts.Exact {
 			values.Set("e", "1")
 		}
@@ -158,6 +169,9 @@ func (c *Client) searchEAPIContext(ctx context.Context, query string, page, coun
 
 	books := make([]Book, 0, len(result.Books))
 	for _, item := range result.Books {
+		if item.ContentType == "" && opts != nil {
+			item.ContentType = opts.ContentType
+		}
 		books = append(books, c.mapEAPIBook(item))
 	}
 
@@ -319,9 +333,16 @@ func isEAPIEnvelope(body []byte) bool {
 
 func (c *Client) mapEAPIBook(item eapiBook) Book {
 	id := eapiString(item.ID)
-	isbn := eapiString(item.Identifier)
-	if isbn == "" {
-		isbn = eapiString(item.ISBN)
+	identifier := strings.TrimSpace(eapiString(item.Identifier))
+	var doi string
+	if doiSyntax.MatchString(identifier) {
+		doi, identifier = identifier, ""
+		if item.ContentType == "" {
+			item.ContentType = ContentArticle
+		}
+	}
+	if item.ContentType == ContentArticle {
+		identifier = ""
 	}
 	size := item.FilesizeString
 	if size == "" {
@@ -330,7 +351,9 @@ func (c *Client) mapEAPIBook(item eapiBook) Book {
 	book := Book{
 		ID:          id,
 		Hash:        item.Hash,
-		ISBN:        isbn,
+		ContentType: item.ContentType,
+		DOI:         doi,
+		ISBN:        cmp.Or(identifier, eapiString(item.ISBN)),
 		ISBN10:      normalizeISBN(eapiString(item.ISBN10)),
 		ISBN13:      normalizeISBN(eapiString(item.ISBN13)),
 		URL:         absolutizeURL(c.domain, item.Href),
@@ -363,7 +386,7 @@ func (c *Client) mapEAPIBook(item eapiBook) Book {
 	// ISBN. Each value is checked alone, and one with a bad check digit is
 	// skipped.
 	var isbn10s, isbn13s []string
-	for _, field := range []string{eapiString(item.Identifier), eapiString(item.ISBN)} {
+	for _, field := range []string{identifier, eapiString(item.ISBN)} {
 		for _, value := range strings.FieldsFunc(field, func(r rune) bool { return r == ',' || r == ';' || r == '|' || r == '\n' }) {
 			if normalized := normalizeISBN(value); validISBN10(normalized) {
 				isbn10s = append(isbn10s, normalized)
@@ -397,7 +420,13 @@ func (c *Client) mapEAPIBook(item eapiBook) Book {
 	} else {
 		book.DownloadURL = absolutizeURL(c.domain, item.DownloadPath)
 	}
-	if item.Author != "" {
+	if item.ContentType == ContentArticle {
+		for _, author := range strings.Split(item.Author, ";") {
+			if author = strings.TrimSpace(author); author != "" {
+				book.Authors = append(book.Authors, author)
+			}
+		}
+	} else if item.Author != "" {
 		book.Authors = []string{item.Author}
 	}
 	return book

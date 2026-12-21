@@ -52,6 +52,9 @@ func embeddedISBNMessage(e *embeddedISBN) string {
 // is rewritten through a temporary file and renamed, so a failure leaves it
 // as it was.
 func embedDownloadISBN(path string, book zlib.Book) (*embeddedISBN, error) {
+	if book.ContentType == zlib.ContentArticle {
+		return nil, nil
+	}
 	id := bookCommandID(book)
 	if !strings.Contains(id, ":") { // only a full id:hash names the record
 		id = ""

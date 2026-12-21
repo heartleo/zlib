@@ -133,6 +133,7 @@ func (c *Client) downloadHistoryEAPIContext(ctx context.Context, page int) (Down
 			date = raw.DownloadedAt
 		}
 		items = append(items, DownloadHistoryItem{
+			ContentType: book.ContentType, DOI: book.DOI,
 			ID:          book.ID,
 			Hash:        book.Hash,
 			Name:        book.Name,
