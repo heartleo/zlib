@@ -21,7 +21,7 @@ func TestNothingIsSavedWithoutAHomeDirectory(t *testing.T) {
 		"session": func() error { return SaveSession(Session{Domain: "example.test"}) },
 		"kindle":  func() error { return SaveKindleConfig(zlib.KindleConfig{}) },
 		"weread": func() error {
-			return SaveWeRead(weread.Credentials{VID: "1", RefreshToken: "FAKE-KEY", DeviceID: "fixture"})
+			return SaveWeRead(weread.Credentials{VID: "1", SessionKey: "fixture"})
 		},
 	}
 	for name, save := range saves {

@@ -17,6 +17,59 @@ import (
 	"github.com/heartleo/zlib/internal/zlib"
 )
 
+func TestWebWeReadVerificationResumesSameLogin(t *testing.T) {
+	t.Setenv("ZLIB_DATA_DIR", t.TempDir())
+	fakeWeReadAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/getLoginUid":
+			fmt.Fprint(w, `{"uid":"ticket"}`)
+		case "/api/auth/getLoginInfo":
+			if r.URL.Query().Get("uid") != "ticket" {
+				t.Error("ticket changed")
+			}
+			if r.URL.Query().Get("otp") != "123456" {
+				fmt.Fprint(w, `{"logicCode":"NEED_OTP"}`)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "wr_skey", Value: "fixture", Path: "/"})
+			http.SetCookie(w, &http.Cookie{Name: "wr_vid", Value: "42", Path: "/"})
+			fmt.Fprint(w, `{"succeed":true}`)
+		case "/web/user":
+			fmt.Fprint(w, `{"name":"Reader"}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	c := newWeReadClient()
+	qr, err := c.RequestQRCode(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &webApp{qr: &webQR{c, qr}}
+	confirm := func(body string) string {
+		r := httptest.NewRequest("POST", "/weread/confirm", strings.NewReader(body))
+		r.SetPathValue("action", "confirm")
+		w := httptest.NewRecorder()
+		a.weRead(w, r)
+		if w.Code != 200 {
+			t.Fatalf("confirm status %d", w.Code)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	if confirm("{}") != `{"needsCode":true}` || a.qr == nil {
+		t.Fatal("lost pending session")
+	}
+	if _, err := config.LoadWeRead(); err == nil {
+		t.Fatal("saved before verification")
+	}
+	if confirm(`{"otp":"123456"}`) != "true" || a.qr != nil {
+		t.Fatal("confirmation did not consume the ticket")
+	}
+	if got, err := config.LoadWeRead(); err != nil || got.Name != "Reader" {
+		t.Fatal("login was not saved")
+	}
+}
+
 func TestWebSettingsDeliveryFormats(t *testing.T) {
 	t.Setenv("ZLIB_DATA_DIR", t.TempDir())
 	w := httptest.NewRecorder()
@@ -45,7 +98,7 @@ func webDeliveryApp(t *testing.T) *webApp {
 	t.Helper()
 	t.Setenv("ZLIB_DATA_DIR", t.TempDir())
 	t.Setenv(zlib.EnvProxy, "")
-	if err := config.SaveWeRead(weread.Credentials{VID: "fixture", DeviceID: "fixture", RefreshToken: "fixture"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "fixture", SessionKey: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
 	a := &webApp{root: t.TempDir()}

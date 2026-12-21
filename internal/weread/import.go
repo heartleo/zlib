@@ -235,8 +235,8 @@ func (c *Client) uploadCredential(ctx context.Context, name string) (uploadCrede
 			ExpiredTime int64          `json:"ExpiredTime"`
 		} `json:"Response"`
 	}
-	query := url.Values{"name": {strings.TrimSuffix(name, filepath.Ext(name))}, "from": {""}}
-	if err := c.call(ctx, http.MethodGet, "/cos/getcredential", query, nil, &reply); err != nil {
+	query := url.Values{"name": {strings.TrimSuffix(name, filepath.Ext(name))}}
+	if err := c.call(ctx, "/web/cos/getcredential", query, nil, &reply); err != nil {
 		return uploadCredential{}, err
 	}
 	key := strings.TrimPrefix(reply.ObjectName, "/")
@@ -251,16 +251,15 @@ func (c *Client) uploadCredential(ctx context.Context, name string) (uploadCrede
 // notify asks WeRead to add, or with cancel to abandon, an uploaded object.
 // A reply without a status reports notifyNone.
 func (c *Client) notify(ctx context.Context, name, objectName string, cancel bool) (int, string, error) {
-	flag := "0"
-	if cancel {
-		flag = "1"
-	}
 	var reply struct {
 		Status *int   `json:"status"`
 		BookID string `json:"bookId"`
 	}
-	query := url.Values{"name": {name}, "path": {objectName}, "cancel": {flag}}
-	if err := c.call(ctx, http.MethodPost, "/cos/notify", query, map[string]any{}, &reply); err != nil {
+	body := map[string]any{"name": name, "path": objectName}
+	if cancel {
+		body["cancel"] = 1
+	}
+	if err := c.call(ctx, "/web/cos/notify", nil, body, &reply); err != nil {
 		return 0, "", err
 	}
 	status := notifyNone

@@ -15,7 +15,7 @@ import (
 func TestWeReadAccountCursorSurvivesALogoutElsewhere(t *testing.T) {
 	isolateConfigHome(t)
 	offlineWeRead(t)
-	if err := config.SaveWeRead(weread.Credentials{VID: "42", RefreshToken: "r", DeviceID: "d", Name: "Reader"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "42", SessionKey: "fixture", Name: "Reader"}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := newSettingsModel(t.Context(), testSettingsStore(t), "home")

@@ -8,6 +8,31 @@ test.use({
   reducedMotion: "reduce",
 });
 
+test("WeRead resumes verification without replacing the QR code", async ({
+  page,
+  signedIn: base,
+}) => {
+  let starts = 0;
+  await page.route("**/api/v1/weread/start", (route) => {
+    starts++;
+    return route.fulfill({ json: { url: "https://example.com/confirm" } });
+  });
+  await page.route("**/api/v1/weread/confirm", (route) => {
+    const { otp } = route.request().postDataJSON();
+    return route.fulfill({ json: otp === "123456" ? true : { needsCode: true } });
+  });
+  await page.goto(base + "/settings/weread");
+  await page.getByRole("button", { name: "Get login QR code" }).click();
+  const finish = page.getByRole("button", { name: "Finish authorization" });
+  await finish.click();
+  const code = page.getByLabel("Verification code on your phone");
+  await expect(code).toHaveAttribute("type", "password");
+  await code.fill("123456");
+  await finish.click();
+  await expect(finish).toBeHidden();
+  expect(starts).toBe(1);
+});
+
 test("library and settings deep links work on desktop and mobile", async ({
   page,
   library: { downloads },

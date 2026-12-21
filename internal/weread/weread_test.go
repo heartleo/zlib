@@ -18,8 +18,7 @@ import (
 	"time"
 )
 
-// fakeWeRead is one httptest server standing in for the WeRead API, WeChat
-// open platform, WeChat long poll and Tencent COS.
+// fakeWeRead stands in for WeRead web login, its API and Tencent COS.
 type fakeWeRead struct {
 	t   *testing.T
 	srv *httptest.Server
@@ -31,7 +30,6 @@ type fakeWeRead struct {
 	cosAuth  string
 	cosToken string
 	notified url.Values
-	tokens   []string // accessToken header of each authenticated call
 }
 
 func init() {
@@ -50,8 +48,7 @@ func newFake(t *testing.T) *fakeWeRead {
 func (f *fakeWeRead) client(opts ...Option) *Client {
 	c := NewClient(opts...)
 	c.apiBase = f.srv.URL
-	c.openBase = f.srv.URL
-	c.longBase = f.srv.URL
+
 	c.cosURL = func(bucket, key string) string { return f.srv.URL + "/cos-put/" + bucket + "/" + key }
 	return c
 }
@@ -62,12 +59,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func testCreds() Credentials {
-	return Credentials{VID: "1001", AccessToken: "token-old", RefreshToken: "refresh-old", DeviceID: newDeviceID()}
+	return Credentials{VID: "1001", SessionKey: "fixture"}
 }
 
 // handleImport installs credential, COS and notify handlers that succeed.
 func (f *fakeWeRead) handleImport() {
-	f.mux.HandleFunc("GET /cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("GET /web/cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
 		f.record(r)
 		if r.URL.Query().Get("name") != "Dune" {
 			f.t.Errorf("credential name = %q, want extension stripped", r.URL.Query().Get("name"))
@@ -92,26 +89,34 @@ func (f *fakeWeRead) handleImport() {
 			f.t.Errorf("COS key = %q", r.PathValue("key"))
 		}
 	})
-	f.mux.HandleFunc("POST /cos/notify", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("POST /web/cos/notify", func(w http.ResponseWriter, r *http.Request) {
 		f.record(r)
 		f.mu.Lock()
-		f.notified = r.URL.Query()
-		f.notifies = append(f.notifies, r.URL.Query())
+		f.notified = notification(r)
+		f.notifies = append(f.notifies, f.notified)
 		f.mu.Unlock()
 		writeJSON(w, map[string]any{"status": 0, "bookId": "CB_abc123"})
 	})
 }
 
 func (f *fakeWeRead) record(r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.tokens = append(f.tokens, r.Header.Get("accessToken"))
-	if r.Header.Get("vid") != "1001" {
-		f.t.Errorf("%s vid header = %q", r.URL.Path, r.Header.Get("vid"))
+	if cookie, err := r.Cookie("wr_vid"); err != nil || cookie.Value != "1001" {
+		f.t.Error("missing account cookie")
 	}
-	if r.Header.Get("User-Agent") != userAgent || r.Header.Get("appver") != appVersion {
-		f.t.Errorf("%s missing device headers", r.URL.Path)
+	if cookie, err := r.Cookie("wr_skey"); err != nil || cookie.Value != "fixture" {
+		f.t.Error("missing session cookie")
 	}
+}
+
+func notification(r *http.Request) url.Values {
+	var body struct {
+		Name, Path string
+		Cancel     int
+	}
+	if json.NewDecoder(r.Body).Decode(&body) != nil {
+		return nil
+	}
+	return url.Values{"name": {body.Name}, "path": {body.Path}, "cancel": {fmt.Sprint(body.Cancel)}}
 }
 
 func writeBook(t *testing.T, name, content string) string {
@@ -121,6 +126,22 @@ func writeBook(t *testing.T, name, content string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestDefaultImportUsesOnlyWebSession(t *testing.T) {
+	tr := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "weread.qq.com" || r.URL.Path != "/web/cos/getcredential" || r.Header.Get("Cookie") == "" || r.Header.Get("accessToken") != "" {
+			t.Errorf("unexpected authentication at %s%s", r.URL.Host, r.URL.Path)
+		}
+		w := httptest.NewRecorder()
+		w.WriteHeader(http.StatusUnauthorized)
+		return w.Result(), nil
+	})
+	c := NewClient(WithCredentials(testCreds()), WithTransport(tr))
+	_, err := c.ImportBook(t.Context(), writeBook(t, "test.epub", "fixture"), nil)
+	if !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("want expired login, got %v", err)
+	}
 }
 
 func TestImportBookUploadsAndNotifies(t *testing.T) {
@@ -166,73 +187,18 @@ func TestImportBookUploadsAndNotifies(t *testing.T) {
 	}
 }
 
-func TestCallRefreshesExpiredTokenOnce(t *testing.T) {
-	f := newFake(t)
-	f.handleImport()
-	calls := 0
-	f.mux.HandleFunc("GET /expiring", func(w http.ResponseWriter, r *http.Request) {
-		f.record(r)
-		calls++
-		if r.Header.Get("accessToken") == "token-old" {
-			writeJSON(w, map[string]any{"errCode": -2012, "errMsg": "expired"})
-			return
-		}
-		writeJSON(w, map[string]any{"ok": true})
-	})
-	f.mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body["refreshToken"] != "refresh-old" {
-			t.Errorf("refresh body = %v", body)
-		}
-		ts := int64(body["timestamp"].(float64))
-		random := int64(body["random"].(float64))
-		if body["signature"] != loginSignature(ts, body["deviceId"].(string), random) {
-			t.Errorf("refresh signature mismatch")
-		}
-		writeJSON(w, map[string]any{"vid": 1001, "accessToken": "token-new", "refreshToken": "refresh-new"})
-	})
-
-	var saved Credentials
-	c := f.client(WithCredentials(testCreds()), WithCredentialsSaver(func(creds Credentials) error {
-		saved = creds
-		return nil
-	}))
-	if err := c.call(context.Background(), http.MethodGet, "/expiring", nil, nil, nil); err != nil {
-		t.Fatalf("call: %v", err)
-	}
-	if calls != 2 {
-		t.Fatalf("calls = %d, want 2", calls)
-	}
-	if saved.AccessToken != "token-new" || saved.RefreshToken != "refresh-new" || saved.VID != "1001" {
-		t.Fatalf("saved = %+v", saved)
-	}
-}
-
-func TestCallReportsExpiredSessionWhenRefreshIsRejected(t *testing.T) {
-	f := newFake(t)
-	f.mux.HandleFunc("GET /expiring", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"errCode": -2012})
-	})
-	f.mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		writeJSON(w, map[string]any{"errCode": -2013, "errMsg": "bad refresh token"})
-	})
-	err := f.client(WithCredentials(testCreds())).call(context.Background(), http.MethodGet, "/expiring", nil, nil, nil)
-	if !errors.Is(err, ErrSessionExpired) {
-		t.Fatalf("err = %v, want ErrSessionExpired", err)
-	}
-}
-
 func TestCallMapsVerificationChallenge(t *testing.T) {
-	f := newFake(t)
-	f.mux.HandleFunc("GET /cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"errCode": -2041, "errMsg": "verify"})
-	})
-	path := writeBook(t, "Dune.epub", "x")
-	_, err := f.client(WithCredentials(testCreds())).ImportBook(context.Background(), path, nil)
-	if !errors.Is(err, ErrVerificationRequired) {
-		t.Fatalf("err = %v, want ErrVerificationRequired", err)
+	for _, status := range []int{http.StatusOK, http.StatusForbidden} {
+		f := newFake(t)
+		f.mux.HandleFunc("GET /web/cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			writeJSON(w, map[string]any{"errCode": -2041, "errMsg": "verify"})
+		})
+		path := writeBook(t, "Dune.epub", "x")
+		_, err := f.client(WithCredentials(testCreds())).ImportBook(t.Context(), path, nil)
+		if !errors.Is(err, ErrVerificationRequired) {
+			t.Fatalf("HTTP %d: got %v, want ErrVerificationRequired", status, err)
+		}
 	}
 }
 
@@ -241,7 +207,7 @@ func TestImportBookLostNotifyReplyIsUnconfirmed(t *testing.T) {
 	f.handleImport()
 	// Route notify to a handler that drops the connection.
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /cos/notify", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /web/cos/notify", func(w http.ResponseWriter, r *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
 			conn.Close()
@@ -261,7 +227,7 @@ func TestImportBookRejectsNotifyFailure(t *testing.T) {
 	f := newFake(t)
 	f.handleImport()
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /cos/notify", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /web/cos/notify", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"errCode": -2003, "errMsg": "quota\x1b[31m reached"})
 	})
 	mux.Handle("/", f.mux)
@@ -280,7 +246,7 @@ func TestImportBookRejectsNotifyFailure(t *testing.T) {
 
 func TestImportBookRejectsForeignBucket(t *testing.T) {
 	f := newFake(t)
-	f.mux.HandleFunc("GET /cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("GET /web/cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{
 			"bucket": "evil.example.com/x", "ObjectName": "/a.epub",
 			"Response": map[string]any{"Credentials": map[string]string{"TmpSecretId": "a", "TmpSecretKey": "b", "Token": "c"}},
@@ -328,72 +294,10 @@ func TestImportBookRequiresLogin(t *testing.T) {
 	}
 }
 
-func TestQRLoginFlow(t *testing.T) {
-	f := newFake(t)
-	f.mux.HandleFunc("GET /wxticket", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("appver") != appVersion {
-			t.Errorf("wxticket lacks device headers")
-		}
-		writeJSON(w, map[string]any{"signature": "sig-placeholder", "timeStamp": 1700000000})
-	})
-	f.mux.HandleFunc("GET /connect/sdk/qrconnect", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if q.Get("appid") != wechatAppID || q.Get("signature") != "sig-placeholder" || q.Get("timestamp") != "1700000000" {
-			t.Errorf("qrconnect query = %v", q)
-		}
-		writeJSON(w, map[string]any{"errcode": 0, "uuid": "uuid-1"})
-	})
-	states := []map[string]any{{"wx_errcode": 408}, {"wx_errcode": 404}, {"wx_errcode": 405, "wx_code": "wx-code"}}
-	var polls []string
-	f.mux.HandleFunc("GET /connect/l/qrconnect", func(w http.ResponseWriter, r *http.Request) {
-		polls = append(polls, r.URL.Query().Get("last"))
-		writeJSON(w, states[0])
-		states = states[1:]
-	})
-	var exchanged map[string]any
-	f.mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&exchanged)
-		writeJSON(w, map[string]any{"vid": 1001, "accessToken": "access", "refreshToken": "refresh"})
-	})
-	defer func(d time.Duration) { pollDelay = d }(pollDelay)
-	pollDelay = time.Millisecond
-
-	c := f.client()
-	qr, err := c.RequestQRCode(context.Background())
-	if err != nil {
-		t.Fatalf("RequestQRCode: %v", err)
-	}
-	if qr.UUID != "uuid-1" || qr.URL != f.srv.URL+"/connect/confirm?uuid=uuid-1" {
-		t.Fatalf("qr = %+v", qr)
-	}
-	scanned := 0
-	code, err := c.WaitForConfirmation(context.Background(), qr.UUID, func() { scanned++ })
-	if err != nil || code != "wx-code" {
-		t.Fatalf("WaitForConfirmation = %q, %v", code, err)
-	}
-	if scanned != 1 || fmt.Sprint(polls) != "[ 408 404]" {
-		t.Fatalf("scanned = %d, polls = %v", scanned, polls)
-	}
-	creds, err := c.Exchange(context.Background(), code)
-	if err != nil {
-		t.Fatalf("Exchange: %v", err)
-	}
-	if creds.VID != "1001" || creds.AccessToken != "access" || creds.RefreshToken != "refresh" ||
-		!strings.HasPrefix(creds.DeviceID, deviceIDPrefix) || len(creds.DeviceID) != len(deviceIDPrefix)+19 {
-		t.Fatalf("creds = %+v", creds)
-	}
-	if exchanged["code"] != "wx-code" || exchanged["isFromQrcode"] != float64(1) || exchanged["deviceId"] != creds.DeviceID {
-		t.Fatalf("exchange body = %v", exchanged)
-	}
-	if c.Credentials() != creds {
-		t.Fatal("client did not adopt the new credentials")
-	}
-}
-
 func TestPingUsesTransportAndRefusesRedirects(t *testing.T) {
 	f := newFake(t)
-	f.mux.HandleFunc("GET /wxticket", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"signature": "sig", "timeStamp": 1})
+	f.mux.HandleFunc("GET /api/auth/getLoginUid", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"uid": "fixture"})
 	})
 	used := false
 	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -405,7 +309,7 @@ func TestPingUsesTransportAndRefusesRedirects(t *testing.T) {
 		t.Fatalf("Ping = %v, transport used = %v", err, used)
 	}
 
-	f.mux.HandleFunc("GET /moved/wxticket", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("GET /moved/api/auth/getLoginUid", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://example.com/", http.StatusFound)
 	})
 	c.apiBase = f.srv.URL + "/moved"
@@ -419,14 +323,17 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestWaitForConfirmationTerminalStates(t *testing.T) {
-	for code, want := range map[int]error{402: ErrQRExpired, 403: ErrQRDeclined} {
+	for code, want := range map[string]error{"OTP_EXPIRED": ErrQRExpired, "LOGIN_CANCEL": ErrQRDeclined, "OTP_NOT_MATCH": ErrOTPRequired} {
 		f := newFake(t)
-		f.mux.HandleFunc("GET /connect/l/qrconnect", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, map[string]any{"wx_errcode": code})
-		})
-		_, err := f.client().WaitForConfirmation(context.Background(), "uuid", nil)
-		if !errors.Is(err, want) {
-			t.Fatalf("wx_errcode %d: err = %v, want %v", code, err, want)
+		f.mux.HandleFunc("GET /api/auth/getLoginUid", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"uid": "ticket"}) })
+		f.mux.HandleFunc("GET /api/auth/getLoginInfo", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]string{"logicCode": code}) })
+		c := f.client()
+		qr, err := c.RequestQRCode(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = c.WaitForConfirmation(t.Context(), qr, ""); !errors.Is(err, want) {
+			t.Fatalf("%s: got %v, want %v", code, err, want)
 		}
 	}
 }
@@ -458,9 +365,9 @@ func TestCleanText(t *testing.T) {
 // request with the next reply, repeating the last one.
 func (f *fakeWeRead) notifyReplies(replies ...map[string]any) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /cos/notify", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /web/cos/notify", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		f.notifies = append(f.notifies, r.URL.Query())
+		f.notifies = append(f.notifies, notification(r))
 		reply := replies[min(len(f.notifies), len(replies))-1]
 		f.mu.Unlock()
 		writeJSON(w, reply)
@@ -569,8 +476,8 @@ func TestImportBookFailedCancelIsUnconfirmed(t *testing.T) {
 	f := newFake(t)
 	f.handleImport()
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /cos/notify", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("cancel") == "1" {
+	mux.HandleFunc("POST /web/cos/notify", func(w http.ResponseWriter, r *http.Request) {
+		if notification(r).Get("cancel") == "1" {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
@@ -601,7 +508,7 @@ func TestImportLimitErrorsReadAsSentinels(t *testing.T) {
 	}
 	for _, tt := range tests {
 		f := newFake(t)
-		f.mux.HandleFunc("GET /cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
+		f.mux.HandleFunc("GET /web/cos/getcredential", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]any{"errCode": tt.code, "errMsg": "server reason"})
 		})
 		path := writeBook(t, "Dune.epub", "x")
@@ -663,16 +570,13 @@ func TestProcessingThenRejectionIsUnconfirmed(t *testing.T) {
 	})
 }
 
-func TestRejectedRefreshReadsAsSessionExpiredWithoutRawResponse(t *testing.T) {
+func TestExpiredSessionHidesRawResponse(t *testing.T) {
 	f := newFake(t)
 	f.mux.HandleFunc("GET /expiring", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"errCode": -2012})
-	})
-	f.mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		writeJSON(w, map[string]any{"errCode": -2013, "errMsg": "raw server text"})
 	})
-	err := f.client(WithCredentials(testCreds())).call(context.Background(), http.MethodGet, "/expiring", nil, nil, nil)
+	err := f.client(WithCredentials(testCreds())).call(context.Background(), "/expiring", nil, nil, nil)
 	if !errors.Is(err, ErrSessionExpired) || err.Error() != ErrSessionExpired.Error() {
 		t.Fatalf("err = %q, want only %q", err, ErrSessionExpired)
 	}
@@ -687,10 +591,7 @@ func TestAuthFailedCodeOnARequestMeansExpiredSession(t *testing.T) {
 	f.mux.HandleFunc("GET /secured", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"errCode": -2013, "errMsg": "raw server text"})
 	})
-	f.mux.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"vid": 1001, "accessToken": "token-new", "refreshToken": "refresh-new"})
-	})
-	err := f.client(WithCredentials(testCreds())).call(context.Background(), http.MethodGet, "/secured", nil, nil, nil)
+	err := f.client(WithCredentials(testCreds())).call(context.Background(), "/secured", nil, nil, nil)
 	if !errors.Is(err, ErrSessionExpired) || strings.Contains(err.Error(), "-2013") {
 		t.Fatalf("err = %v, want a clean expired-session error", err)
 	}

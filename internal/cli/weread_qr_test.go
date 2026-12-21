@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const loginURL = "https://open.weixin.qq.com/connect/confirm?uuid=0123456789abcdef"
+const loginURL = "https://weread.qq.com/web/confirm?uid=01234567-89ab-cdef-0123-456789abcdef"
 
 // The panel must have as many modules across as down, with the code
 // centered to within one module and a quiet zone of at least quiet on every
@@ -164,6 +164,29 @@ func TestWeReadLoginCentersCodeWhenInstructionsDoNotFit(t *testing.T) {
 	}
 	if above, below := first-2, len(rows)-2-1-last; above-below > 1 || below-above > 1 {
 		t.Fatalf("code is not centered vertically: %d blank rows above, %d below", above, below)
+	}
+}
+
+func TestWeReadVerificationCodeMasked(t *testing.T) {
+	m := newWeReadLoginModel(nil)
+	defer m.cancel()
+	reply := make(wereadCodeRequest, 1)
+	next, _ := m.Update(reply)
+	for _, digit := range "123456" {
+		next, _ = next.Update(tea.KeyPressMsg{Code: digit, Text: string(digit)})
+	}
+	view := ansi.Strip(next.View().Content)
+	if strings.Contains(view, "123456") || !strings.Contains(view, "******") || !strings.Contains(view, "enter confirm") {
+		t.Fatalf("unexpected verification view:\n%s", view)
+	}
+	next, _ = next.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	select {
+	case code := <-reply:
+		if code != "123456" || next.(wereadLoginModel).otp != "" {
+			t.Fatal("incorrect code or code kept after submission")
+		}
+	default:
+		t.Fatal("verification code not submitted")
 	}
 }
 

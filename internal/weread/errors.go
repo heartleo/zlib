@@ -6,9 +6,10 @@ import (
 )
 
 var (
+	ErrOTPRequired = errors.New("WeRead requires a verification code from your phone")
 	// ErrNotLoggedIn means no WeRead credentials are saved.
 	ErrNotLoggedIn = errors.New("not logged in to WeRead")
-	// ErrSessionExpired means WeRead rejected the saved refresh token.
+	// ErrSessionExpired means WeRead rejected the web session.
 	ErrSessionExpired = errors.New("WeRead session expired or was revoked")
 	// ErrVerificationRequired is WeRead's risk-control answer (errCode
 	// -2041): only an official client can complete the challenge.
@@ -85,7 +86,7 @@ func (e *APIError) Error() string {
 	return msg
 }
 
-// Is maps the error codes with a fixed meaning to their sentinels, so
+// Is maps recognized responses to their sentinels, so
 // callers can use errors.Is and still read the server message.
 func (e *APIError) Is(target error) bool {
 	switch target {

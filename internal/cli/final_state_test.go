@@ -45,7 +45,7 @@ func TestFinishedWeReadImportIgnoresKeysAndErrors(t *testing.T) {
 }
 
 func TestSavedWeReadLoginIgnoresKeysAndErrors(t *testing.T) {
-	creds := weread.Credentials{VID: "1", RefreshToken: "FAKE-KEY", DeviceID: "fixture"}
+	creds := weread.Credentials{VID: "1", SessionKey: "fixture"}
 	for name, late := range map[string]tea.Msg{
 		"esc":   tea.KeyPressMsg{Code: tea.KeyEscape},
 		"q":     tea.KeyPressMsg{Code: 'q', Text: "q"},

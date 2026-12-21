@@ -56,16 +56,10 @@ func WeReadSaver(expected weread.Credentials) func(weread.Credentials) error {
 		if err != nil {
 			return err
 		}
-		// The nickname is display text another command may refresh at any
-		// time. Comparing it would reject a token refresh whose tokens are the
-		// only valid ones, so the account and its tokens are what must match.
-		sameLogin := current
-		sameLogin.Name = expected.Name
-		if sameLogin != expected {
+		// A nickname is display text, not part of the session identity.
+		current.Name = expected.Name
+		if current != expected {
 			return errors.New("WeRead login changed; retry with the current account")
-		}
-		if next.Name == expected.Name {
-			next.Name = current.Name // this save did not touch it: keep the newer one
 		}
 		if err := saveWeRead(next); err != nil {
 			return err

@@ -75,7 +75,7 @@ func wereadCheckFile(path string) (string, error) {
 }
 
 func (m *shellModel) openWeReadLogin() tea.Cmd {
-	return m.open("weread-login", newWeReadLoginModel(newWeReadLoginClient()))
+	return m.open("weread-login", newWeReadLoginModel(newWeReadClient()))
 }
 
 // importWeRead uploads path, signing in first when no WeRead login is saved.

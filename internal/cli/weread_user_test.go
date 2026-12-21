@@ -47,13 +47,13 @@ func TestWeReadAccountLabel(t *testing.T) {
 func TestWeReadWhoamiSavesNicknameAndListsKeysOnly(t *testing.T) {
 	isolateConfigHome(t)
 	fakeWeReadAPI(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/user" || r.Header.Get("vid") != "42" {
+		if cookie, err := r.Cookie("wr_vid"); r.URL.Path != "/web/user" || err != nil || cookie.Value != "42" {
 			http.NotFound(w, r)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"userVid": 42, "name": "Reader", "avatar": "https://example.com/a.png"})
 	})
-	if err := config.SaveWeRead(weread.Credentials{VID: "42", AccessToken: "a", RefreshToken: "r", DeviceID: "d"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "42", SessionKey: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,7 +73,7 @@ func TestWeReadWhoamiSavesNicknameAndListsKeysOnly(t *testing.T) {
 	if !strings.Contains(out, "Nickname   Reader") {
 		t.Fatalf("whoami printed %q", out)
 	}
-	if creds, _ := config.LoadWeRead(); creds.Name != "Reader" || creds.RefreshToken != "r" {
+	if creds, _ := config.LoadWeRead(); creds.Name != "Reader" || creds.SessionKey != "fixture" {
 		t.Fatalf("saved login = %+v", creds)
 	}
 }
@@ -84,15 +84,13 @@ func TestWeReadLoginSavesNickname(t *testing.T) {
 	fakeWeReadAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		reply := map[string]any{}
 		switch r.URL.Path {
-		case "/wxticket":
-			reply = map[string]any{"signature": "sig", "timeStamp": 1}
-		case "/connect/sdk/qrconnect":
-			reply = map[string]any{"errcode": 0, "uuid": "uuid"}
-		case "/connect/l/qrconnect":
-			reply = map[string]any{"wx_errcode": 405, "wx_code": "code"}
-		case "/login":
-			reply = map[string]any{"vid": 42, "accessToken": "a", "refreshToken": "r"}
-		case "/user":
+		case "/api/auth/getLoginUid":
+			reply = map[string]any{"uid": "ticket"}
+		case "/api/auth/getLoginInfo":
+			http.SetCookie(w, &http.Cookie{Name: "wr_vid", Value: "42", Path: "/"})
+			http.SetCookie(w, &http.Cookie{Name: "wr_skey", Value: "fixture", Path: "/"})
+			reply = map[string]any{"succeed": true}
+		case "/web/user":
 			userCalls++
 			reply = map[string]any{"name": "Reader"}
 		default:

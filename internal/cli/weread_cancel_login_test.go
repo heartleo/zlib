@@ -22,13 +22,13 @@ func TestACancelledWeReadLoginIsNotSaved(t *testing.T) {
 	fakeWeReadAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		reply := map[string]any{}
 		switch r.URL.Path {
-		case "/wxticket":
-			reply = map[string]any{"signature": "sig", "timeStamp": 1}
-		case "/connect/l/qrconnect":
-			reply = map[string]any{"wx_errcode": 405, "wx_code": "code"}
-		case "/login":
-			reply = map[string]any{"vid": 42, "accessToken": "a", "refreshToken": "r"}
-		case "/user":
+		case "/api/auth/getLoginUid":
+			reply = map[string]any{"uid": "ticket"}
+		case "/api/auth/getLoginInfo":
+			http.SetCookie(w, &http.Cookie{Name: "wr_vid", Value: "42", Path: "/"})
+			http.SetCookie(w, &http.Cookie{Name: "wr_skey", Value: "fixture", Path: "/"})
+			reply = map[string]any{"succeed": true}
+		case "/web/user":
 			cancel() // the user pressed Esc while the nickname was being fetched
 			reply = map[string]any{"name": "Reader"}
 		default:
@@ -38,7 +38,12 @@ func TestACancelledWeReadLoginIsNotSaved(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(reply)
 	})
 
-	_, err := finishWeReadLogin(ctx, newWeReadClient(), weread.QRCode{UUID: "uuid"}, func() {})
+	c := newWeReadClient()
+	qr, err := c.RequestQRCode(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = finishWeReadLogin(ctx, c, qr, "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("finishWeReadLogin() error = %v, want the cancellation", err)
 	}
@@ -52,7 +57,7 @@ func TestACancelledWeReadLoginIsNotSaved(t *testing.T) {
 // first wins and the other cannot undo it: a login confirmed after Esc is
 // dropped, and one confirmed first is saved.
 func TestThePageSavesAConfirmedLoginOnlyIfItWasNotCancelled(t *testing.T) {
-	creds := weread.Credentials{VID: "1", RefreshToken: "FAKE-KEY", DeviceID: "fixture"}
+	creds := weread.Credentials{VID: "1", SessionKey: "fixture"}
 
 	t.Run("cancelled first", func(t *testing.T) {
 		isolateConfigHome(t)

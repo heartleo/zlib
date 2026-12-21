@@ -9,8 +9,8 @@ Importing a local file does not require a Z-Library session.
 
 ## Before you start
 
-WeRead has no public upload API. zlib signs in as the WeRead e-ink reader app and
-uses that app's unofficial endpoints. Keep these limits in mind:
+zlib signs in to WeRead with WeChat and uses WeRead's web endpoints directly.
+No browser is required. WeRead has no public upload API.
 
 - The endpoints can change without notice and stop working until zlib is updated.
 - WeRead may ask for verification ("risk control"). zlib cannot complete it;
@@ -20,7 +20,6 @@ uses that app's unofficial endpoints. Keep these limits in mind:
   apply further limits of its own, such as a number of imports in a period, and
   then shows its own message. A failed import may still count, so check a file
   before importing it.
-- WeRead may list the login as an e-ink device.
 
 | Limit | Default |
 | --- | --- |
@@ -40,13 +39,17 @@ Use your own account and only files you are allowed to read.
 zlib weread login
 ```
 
-A QR code appears in the terminal. Scan it with WeChat and confirm the login on
-your phone. The code is square and fits a standard 80×24 terminal; in a wider
-terminal the steps appear beside it and mark each one done as you go. The code
-expires after five minutes; if it expires or you decline the login, press `r`
-for a new code. A terminal too small for the code says how large it must be and
-shows no part of it, because a clipped code cannot be scanned. zlib saves the login to `~/.config/zlib/weread.json` and
-refreshes its access token automatically. Logging in again keeps the same device.
+Scan the QR code with WeChat and confirm on your phone. If WeRead asks for a
+verification code, enter it where you started the login. Press `r` in the
+terminal interface to replace an expired or declined QR code.
+
+If the terminal code is hard to scan, run `zlib weread login --qr-png` and
+open the temporary image at the printed path. Keep it private. zlib removes
+the image when the command exits normally.
+
+The CLI, terminal interface, web server and MCP server share the login in
+`~/.config/zlib/weread.json` when run under the same user. If you saved a
+login with an older version, sign in again once to replace it.
 
 WeRead can stop accepting a saved login, for example when it expires or when
 you sign in to WeRead on another device. In the terminal interface, an import
@@ -180,7 +183,7 @@ the key does not enable imports.
 | `WeRead could not read the file as a book` | The upload finished but WeRead could not parse it. Check that the file opens in an ebook reader, or convert it to EPUB |
 | `file is too large for WeRead` | The message names the limit for the format. Convert a large TXT file to EPUB, or compress or split the book |
 | `WeRead does not accept this file type` | Convert the file to EPUB first |
-| `WeRead /cos/... failed (HTTP 200, errCode …)` | WeRead rejected the request; the message shows WeRead's reason |
+| `WeRead /web/cos/... failed (HTTP 200, errCode …)` | WeRead rejected the request; the message shows WeRead's reason |
 | Book imported but shows as images or loses text | The file may be an image-only EPUB, or have very large chapter files that WeRead displays poorly; try another edition or convert it again |
 
 ## For agents
