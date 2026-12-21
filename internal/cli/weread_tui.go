@@ -19,7 +19,7 @@ import (
 // — WeRead login page —
 
 type wereadQRMsg struct{ code *qr.Code }
-type wereadScannedMsg struct{}
+type wereadCodeRequest chan string
 type wereadLoggedInMsg struct{ creds weread.Credentials }
 
 // wereadLoginModel shows the WeChat QR code and waits for the user to
@@ -31,6 +31,8 @@ type wereadLoginModel struct {
 	spinner       spinner.Model
 	code          *qr.Code
 	scanned       bool
+	codeRequest   wereadCodeRequest
+	otp           string
 	// retry holds the reason a fresh code is needed (expired or declined).
 	retry  string
 	creds  weread.Credentials
@@ -66,8 +68,8 @@ func (m wereadLoginModel) Init() tea.Cmd {
 	return tea.Batch(m.spinner.Tick, waitForMsg(m.ch))
 }
 
-// runWeReadLogin requests a QR code, waits for its confirmation and saves
-// the login, reporting each step on ch. It closes ch when done.
+// runWeReadLogin requests a QR code, reports login progress on ch and closes
+// it when done. The page saves the login after receiving the credentials.
 func runWeReadLogin(ctx context.Context, c *weread.Client, ch chan<- tea.Msg) {
 	defer close(ch)
 	emit := func(msg tea.Msg) {
@@ -83,7 +85,20 @@ func runWeReadLogin(ctx context.Context, c *weread.Client, ch chan<- tea.Msg) {
 			emit(wereadQRMsg{code})
 			var creds weread.Credentials
 			// The page saves the login, so that Esc and saving cannot overlap.
-			creds, err = confirmWeReadLogin(ctx, c, qrCode, func() { emit(wereadScannedMsg{}) })
+			var otp string
+			for {
+				creds, err = confirmWeReadLogin(ctx, c, qrCode, otp)
+				if !errors.Is(err, weread.ErrOTPRequired) {
+					break
+				}
+				request := make(wereadCodeRequest, 1)
+				emit(request)
+				select {
+				case <-ctx.Done():
+					return
+				case otp = <-request:
+				}
+			}
 			if err == nil {
 				emit(wereadLoggedInMsg{creds})
 				return
@@ -110,7 +125,9 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case wereadQRMsg:
 		m.code = msg.code
 		return m, waitForMsg(m.ch)
-	case wereadScannedMsg:
+	case wereadCodeRequest:
+		m.codeRequest = msg
+		m.otp = ""
 		m.scanned = true
 		return m, waitForMsg(m.ch)
 	case wereadLoggedInMsg:
@@ -147,6 +164,20 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Quit
 	case tea.KeyPressMsg:
+		if m.codeRequest != nil && msg.String() != "esc" && msg.String() != "ctrl+c" {
+			k := msg.String()
+			switch {
+			case k == "enter" && m.otp != "":
+				m.codeRequest <- m.otp
+				m.codeRequest = nil
+				m.otp = ""
+			case k == "backspace" && len(m.otp) > 0:
+				m.otp = m.otp[:len(m.otp)-1]
+			case len(k) == 1 && k[0] >= '0' && k[0] <= '9' && len(m.otp) < 12:
+				m.otp += k
+			}
+			return m, nil
+		}
 		if m.finished() {
 			return m, nil
 		}
@@ -198,10 +229,13 @@ func (m wereadLoginModel) loginSteps() []string {
 }
 
 func (m wereadLoginModel) View() tea.View {
-	const title, subtitle = "WeRead login", "Signs in as the WeRead e-ink app"
+	const title, subtitle = "WeRead login", "Scan with WeChat to sign in to WeRead"
 	muted := lipgloss.NewStyle().Foreground(currentTheme.Muted)
 	bindings := []keys.Binding{uiKey("esc", "cancel")}
 	switch {
+	case m.codeRequest != nil:
+		return tightScreenView(m.width, m.height, title, subtitle,
+			[]string{"  Enter the verification code shown on your phone.", "  " + strings.Repeat("*", len(m.otp))}, "", append([]keys.Binding{uiKey("enter", "confirm")}, bindings...)...)
 	case m.retry != "":
 		bindings = append([]keys.Binding{uiKey("r", "new code")}, bindings...)
 		return tightScreenView(m.width, m.height, title, subtitle,

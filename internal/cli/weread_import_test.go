@@ -27,7 +27,7 @@ func importScreen(m wereadImportModel) string { return ansi.Strip(m.View().Conte
 
 func TestWeReadImportPageShowsEachStage(t *testing.T) {
 	path := writeTempFile(t, "Dune.epub")
-	c := weread.NewClient(weread.WithCredentials(weread.Credentials{VID: "1001", RefreshToken: "r", DeviceID: "d", Name: "Reader"}))
+	c := weread.NewClient(weread.WithCredentials(weread.Credentials{VID: "1001", SessionKey: "fixture", Name: "Reader"}))
 	m := newWeReadImportModel(path, c)
 	m = importStep(t, m, wereadProgressMsg{weread.ImportProgress{Stage: weread.StagePrepare, Total: 7}})
 	screen := importScreen(m)
@@ -111,7 +111,7 @@ func TestWeReadConfirmChecksFileAndNamesAccount(t *testing.T) {
 	if err != nil || confirm.note != "7 B · log in with WeChat first" {
 		t.Fatalf("signed out: note = %q, err = %v", confirm.note, err)
 	}
-	if err := config.SaveWeRead(weread.Credentials{VID: "1001", RefreshToken: "r", DeviceID: "d", Name: "Reader"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "1001", SessionKey: "fixture", Name: "Reader"}); err != nil {
 		t.Fatal(err)
 	}
 	confirm, _ = wereadConfirmPage(path)
@@ -199,7 +199,7 @@ func TestShellWeReadImportResultNamesOutcome(t *testing.T) {
 }
 
 func TestWeReadImportErrorsHaveNextSteps(t *testing.T) {
-	limit := &weread.APIError{Path: "/cos/getcredential", Status: 200, Code: -2999, Message: "limit"}
+	limit := &weread.APIError{Path: "/web/cos/getcredential", Status: 200, Code: -2999, Message: "limit"}
 	for err, want := range map[error]string{
 		limit:                          "200 imported books",
 		weread.ErrRateLimited:          "Wait a while",
@@ -254,7 +254,7 @@ func TestSettingsWeReadAccountShowsImportRulesWhenTheyFit(t *testing.T) {
 func TestShellWeReadExpiredLoginOffersSignInAndResumes(t *testing.T) {
 	isolateConfigHome(t)
 	path := writeTempFile(t, "Dune.epub")
-	raw := fmt.Errorf("refresh: %w", &weread.APIError{Path: "/login", Status: 401, Code: -2013, Message: "raw server text"})
+	raw := fmt.Errorf("profile: %w", &weread.APIError{Path: "/web/user", Status: 401, Code: -2013, Message: "raw server text"})
 	expired := fmt.Errorf("%w: %w", weread.ErrSessionExpired, raw)
 
 	m := newShellModel()
@@ -272,7 +272,7 @@ func TestShellWeReadExpiredLoginOffersSignInAndResumes(t *testing.T) {
 			t.Errorf("page lacks %q:\n%s", want, view)
 		}
 	}
-	for _, leak := range []string{"401", "-2013", "errCode", "/login", "raw server text"} {
+	for _, leak := range []string{"401", "-2013", "errCode", "/web/user", "raw server text"} {
 		if strings.Contains(view, leak) {
 			t.Errorf("page leaks %q:\n%s", leak, view)
 		}

@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+const cosHostSuffix = ".cos.accelerate.myqcloud.com"
+
 // uploadTimeout bounds one COS upload; a var so tests can shorten it.
 var uploadTimeout = 30 * time.Minute
 

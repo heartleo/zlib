@@ -113,7 +113,9 @@ For WeRead, use `--send-to-weread` on the download, or
 `zlib weread import "<file>" --json` for a local file; the result carries
 `book_id`. Use it only when the user asked for WeRead. The login needs a phone:
 on exit code 3 from a WeRead step, ask the user to run `zlib weread login` in
-their own terminal. Each import counts toward WeRead's import limits, so never
+their own terminal. If the code is hard to scan, use `zlib weread login --qr-png`
+and have the user open the temporary image locally. Never share the QR code or
+login file. Each import counts toward WeRead's import limits, so never
 retry after an error saying the import is unconfirmed; ask the user to check the
 WeRead shelf instead. `already_existed: true` means WeRead already had the file;
 report it as already in WeRead, not as a new import. TXT files can be up to

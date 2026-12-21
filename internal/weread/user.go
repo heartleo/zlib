@@ -3,7 +3,6 @@ package weread
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -21,14 +20,14 @@ type UserInfo struct {
 	Keys []string
 }
 
-// UserInfo fetches the signed-in account's profile from GET /user.
+// UserInfo fetches the signed-in account's profile from GET /web/user.
 func (c *Client) UserInfo(ctx context.Context) (UserInfo, error) {
 	vid := c.Credentials().VID
 	if vid == "" {
 		return UserInfo{}, ErrNotLoggedIn
 	}
 	var raw map[string]json.RawMessage
-	if err := c.call(ctx, http.MethodGet, "/user", url.Values{"userVid": {vid}}, nil, &raw); err != nil {
+	if err := c.call(ctx, "/web/user", url.Values{"userVid": {vid}}, nil, &raw); err != nil {
 		return UserInfo{}, err
 	}
 	fields := flattenFields(raw)

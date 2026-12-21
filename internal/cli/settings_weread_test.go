@@ -75,7 +75,7 @@ func TestSettingsWeReadAccountLoginCancelReturnsToAccount(t *testing.T) {
 
 func TestSettingsWeReadLogOut(t *testing.T) {
 	isolateConfigHome(t)
-	if err := config.SaveWeRead(weread.Credentials{VID: "42", RefreshToken: "r", DeviceID: "d", Name: "Reader"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "42", SessionKey: "fixture", Name: "Reader"}); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := newSettingsModel(t.Context(), testSettingsStore(t), "weread")
@@ -117,7 +117,7 @@ func TestSettingsWeReadAccountPageShowsDetails(t *testing.T) {
 	if v := view(); !strings.Contains(v, "○ Not logged in") || !strings.Contains(v, "Scan a QR code") || strings.Contains(v, "User ID") {
 		t.Fatalf("logged-out page:\n%s", v)
 	}
-	if err := config.SaveWeRead(weread.Credentials{VID: "1001", RefreshToken: "r", DeviceID: "d"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "1001", SessionKey: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
 	v := view()
@@ -129,7 +129,7 @@ func TestSettingsWeReadAccountPageShowsDetails(t *testing.T) {
 	if strings.Contains(v, "user 1001") {
 		t.Fatal("the ID is still prefixed with user")
 	}
-	if err := config.SaveWeRead(weread.Credentials{VID: "1001", RefreshToken: "r", DeviceID: "d", Name: "Reader"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "1001", SessionKey: "fixture", Name: "Reader"}); err != nil {
 		t.Fatal(err)
 	}
 	if v := view(); !strings.Contains(v, "Nickname   Reader") {
@@ -188,7 +188,7 @@ func TestSettingsKindleSaveKeepsWeReadRows(t *testing.T) {
 }
 
 func TestWeReadTransportFollowsProxySetting(t *testing.T) {
-	req, _ := http.NewRequest(http.MethodGet, "https://i.weread.qq.com/", nil)
+	req, _ := http.NewRequest(http.MethodGet, "https://weread.qq.com/", nil)
 	if wereadTransport("") != nil {
 		t.Fatal("empty setting should keep the default transport")
 	}
@@ -228,7 +228,7 @@ func TestWeReadLoginOffersNewCodeAfterExpiry(t *testing.T) {
 }
 
 func TestWeReadLoginAsksForLargerTerminal(t *testing.T) {
-	code, err := encodeQR("https://open.weixin.qq.com/connect/confirm?uuid=fixture")
+	code, err := encodeQR("https://weread.qq.com/web/confirm?uid=fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestWeReadLogoutDuringNameRefresh(t *testing.T) {
 		<-release
 		_, _ = w.Write([]byte(`{"name":"Reader"}`))
 	})
-	if err := config.SaveWeRead(weread.Credentials{VID: "42", AccessToken: "fixture", RefreshToken: "fixture", DeviceID: "fixture"}); err != nil {
+	if err := config.SaveWeRead(weread.Credentials{VID: "42", SessionKey: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
 	m, err := newSettingsModel(t.Context(), testSettingsStore(t), "weread")

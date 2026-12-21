@@ -1,11 +1,24 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"testing"
 
 	"github.com/heartleo/zlib/internal/weread"
 )
+
+func TestWeReadLegacySessionNeedsLogin(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	if err := writeFileAtomic(WeReadPath(), []byte(`{"vid":"1","refresh_token":"fixture","device_id":"fixture"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadWeRead(); !errors.Is(err, weread.ErrNotLoggedIn) {
+		t.Fatal("legacy login used for web request")
+	}
+}
 
 func TestWeReadSaverRejectsStaleLogin(t *testing.T) {
 	for _, logout := range []bool{true, false} {
@@ -13,7 +26,7 @@ func TestWeReadSaverRejectsStaleLogin(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
-			old := weread.Credentials{VID: "1", AccessToken: "fixture", RefreshToken: "fixture", DeviceID: "fixture"}
+			old := weread.Credentials{VID: "1", SessionKey: "fixture"}
 			if err := SaveWeRead(old); err != nil {
 				t.Fatal(err)
 			}
@@ -48,45 +61,22 @@ func TestWeReadSaverRejectsStaleLogin(t *testing.T) {
 	}
 }
 
-// The nickname is for display only. Another command refreshing it between this
-// client's load and its token refresh must not make the refresh fail: the
-// rotated tokens are the only valid ones, and losing them logs the user out.
-// Tokens, and the account itself, are still compared.
-func TestWeReadSaverIgnoresADisplayNameChangedMeanwhile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	old := weread.Credentials{VID: "1", AccessToken: "a0", RefreshToken: "r0", DeviceID: "d"}
-	if err := SaveWeRead(old); err != nil {
-		t.Fatal(err)
-	}
+func TestWeReadSaverRejectsReplacedSessionForSameAccount(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	old := weread.Credentials{VID: "1", SessionKey: "old"}
 	save := WeReadSaver(old)
-
-	renamed := old
-	renamed.Name = "Reader"
-	if err := SaveWeRead(renamed); err != nil {
+	updated := old
+	updated.SessionKey = "fixture"
+	if err := SaveWeRead(updated); err != nil {
 		t.Fatal(err)
 	}
-
-	next := old
-	next.AccessToken, next.RefreshToken = "a1", "r1"
-	if err := save(next); err != nil {
-		t.Fatalf("a refresh failed because the nickname changed: %v", err)
+	old.Name = "stale"
+	if err := save(old); err == nil {
+		t.Fatal("replaced session overwritten")
 	}
-	got, err := LoadWeRead()
-	if err != nil || got.RefreshToken != "r1" || got.Name != "Reader" {
-		t.Fatalf("saved login = %+v, %v; want the new tokens and the other command's nickname", got, err)
-	}
-
-	// A changed token still means someone else refreshed: stale.
-	other := got
-	other.RefreshToken = "r2"
-	if err := SaveWeRead(other); err != nil {
-		t.Fatal(err)
-	}
-	stale := got
-	stale.AccessToken = "a3"
-	if err := save(stale); err == nil {
-		t.Fatal("a save over another process's token refresh succeeded")
+	if got, err := LoadWeRead(); err != nil || got != updated {
+		t.Fatal("replacement changed")
 	}
 }

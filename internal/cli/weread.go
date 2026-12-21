@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/weread"
 	"github.com/spf13/cobra"
@@ -23,11 +24,10 @@ import (
 const wereadLong = `Import local ebooks (EPUB, PDF, MOBI, AZW3, TXT) into your WeRead shelf.
 Without a subcommand, pick a file in a terminal.
 
-WeRead has no public upload API. zlib signs in as the WeRead e-ink app and
-uses its unofficial endpoints, which may change or ask for verification in
-the official app. TXT files can be up to 20 MiB and other formats up to
-300 MiB. Without a paid membership, WeRead keeps at most 200 imported books on
-the shelf and may apply further limits of its own.`
+zlib uses WeRead's unofficial web API directly. No browser is required.
+WeRead may ask for verification in the official app. TXT files can be up to
+20 MiB and other formats up to 300 MiB. Without a paid membership, WeRead
+keeps at most 200 imported books on the shelf and may apply further limits.`
 
 var wereadCmd = &cobra.Command{
 	Use:   "weread",
@@ -47,6 +47,10 @@ var wereadLoginCmd = &cobra.Command{
 	Short: "Log in to WeRead by scanning a QR code with WeChat",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		png, _ := cmd.Flags().GetBool("qr-png")
+		if png {
+			return runWeReadLoginPNG(cmd.Context(), cmd.OutOrStdout())
+		}
 		if isInteractive() {
 			return runStandaloneShellCommand("/weread login")
 		}
@@ -92,7 +96,7 @@ var wereadImportCmd = &cobra.Command{
 		if isInteractive() && !jsonOut {
 			return runStandaloneShellCommand("/weread import " + path)
 		}
-		result, err := importToWeRead(cmd.Context(), path, os.Stderr)
+		result, err := importToWeRead(cmd.Context(), path, cmd.ErrOrStderr())
 		if err != nil {
 			return err
 		}
@@ -148,6 +152,7 @@ type wereadWhoamiOutput struct {
 }
 
 func init() {
+	wereadLoginCmd.Flags().Bool("qr-png", false, "Show the web login code in a temporary PNG file")
 	wereadImportCmd.Flags().Bool("json", false, "Print the imported book as JSON; progress goes to stderr")
 	wereadWhoamiCmd.Flags().Bool("json", false, "Print the account as JSON")
 	wereadWhoamiCmd.Flags().Bool("keys", false, "Print only the field names of WeRead's reply, without values")
@@ -237,24 +242,12 @@ var newWeReadClient = func(opts ...weread.Option) *weread.Client {
 	return weread.NewClient(opts...)
 }
 
-// loadWeReadClient builds a client from the saved login. Rotated tokens are
-// written back as WeRead issues them.
 func loadWeReadClient() (*weread.Client, error) {
 	creds, err := config.LoadWeRead()
 	if err != nil {
 		return nil, err
 	}
 	return newWeReadClient(weread.WithCredentials(creds), weread.WithCredentialsSaver(config.WeReadSaver(creds))), nil
-}
-
-// newWeReadLoginClient keeps the device ID of an earlier login, so logging
-// in again does not register another device.
-func newWeReadLoginClient() *weread.Client {
-	var prev weread.Credentials
-	if creds, err := config.LoadWeRead(); err == nil {
-		prev.DeviceID = creds.DeviceID
-	}
-	return newWeReadClient(weread.WithCredentials(prev))
 }
 
 // importToWeRead imports path without a UI, writing status lines to status
@@ -356,12 +349,41 @@ func wereadImportNote(size int64) string {
 	return formatBytes(size) + " · to " + wereadAccountLabel(creds)
 }
 
+func runWeReadLoginPNG(ctx context.Context, out io.Writer) error {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	c := newWeReadClient()
+	ticket, err := c.RequestQRCode(ctx)
+	if err != nil {
+		return err
+	}
+	code, err := encodeQR(ticket.URL)
+	if err != nil {
+		return err
+	}
+	code.Scale = 16
+	f, err := os.CreateTemp("", "weread-login-*.png")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(code.PNG())
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if writeErr != nil {
+		return writeErr
+	}
+	fmt.Fprintln(out, "Open this temporary image and scan it with WeChat:", f.Name())
+	return completePlainLogin(ctx, c, ticket, out, out)
+}
+
 // runWeReadLoginPlain runs the QR login without a TUI: the QR code goes to
 // out, progress to status.
 func runWeReadLoginPlain(ctx context.Context, out, status io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
-	c := newWeReadLoginClient()
+	c := newWeReadClient()
 	qr, err := c.RequestQRCode(ctx)
 	if err != nil {
 		return err
@@ -372,9 +394,26 @@ func runWeReadLoginPlain(ctx context.Context, out, status io.Writer) error {
 	}
 	lipgloss.Fprintln(out, art)
 	lipgloss.Fprintln(out, "Scan this code with WeChat and confirm the WeRead login on your phone.")
-	creds, err := finishWeReadLogin(ctx, c, qr, func() {
-		fmt.Fprintln(status, "Scanned. Confirm the login in WeChat…")
-	})
+	return completePlainLogin(ctx, c, qr, out, status)
+}
+
+func completePlainLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, out, status io.Writer) error {
+	var creds weread.Credentials
+	var err error
+	var code string
+	for {
+		creds, err = finishWeReadLogin(ctx, c, qr, code)
+		if !errors.Is(err, weread.ErrOTPRequired) {
+			break
+		}
+		fmt.Fprint(status, "Enter the verification code shown on your phone: ")
+		b, readErr := term.ReadPassword(os.Stdin.Fd())
+		fmt.Fprintln(status)
+		if readErr != nil {
+			return fmt.Errorf("read verification code: %w", readErr)
+		}
+		code = strings.TrimSpace(string(b))
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return errCancelled
@@ -389,8 +428,8 @@ func runWeReadLoginPlain(ctx context.Context, out, status io.Writer) error {
 // finishWeReadLogin confirms the login and saves the credentials. A page that
 // can be cancelled does not use it: it confirms with confirmWeReadLogin and
 // saves itself, so that cancelling and saving cannot overlap.
-func finishWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, onScanned func()) (weread.Credentials, error) {
-	creds, err := confirmWeReadLogin(ctx, c, qr, onScanned)
+func finishWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, code string) (weread.Credentials, error) {
+	creds, err := confirmWeReadLogin(ctx, c, qr, code)
 	if err != nil {
 		return weread.Credentials{}, err
 	}
@@ -400,14 +439,9 @@ func finishWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, 
 	return creds, nil
 }
 
-// confirmWeReadLogin waits for the QR confirmation and exchanges the code. It
-// saves nothing.
-func confirmWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, onScanned func()) (weread.Credentials, error) {
-	code, err := c.WaitForConfirmation(ctx, qr.UUID, onScanned)
-	if err != nil {
-		return weread.Credentials{}, err
-	}
-	if _, err := c.Exchange(ctx, code); err != nil {
+// confirmWeReadLogin lets the caller decide when a completed login is safe to save.
+func confirmWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, code string) (weread.Credentials, error) {
+	if err := c.WaitForConfirmation(ctx, qr, code); err != nil {
 		return weread.Credentials{}, err
 	}
 	// The nickname is only for display; a login without it still works.

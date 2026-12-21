@@ -69,7 +69,7 @@ func (m *settingsModel) openWeReadAccount() tea.Cmd {
 func (m settingsModel) runWeReadAccountAction(action string) (tea.Model, tea.Cmd) {
 	switch action {
 	case wereadActionLogIn, wereadActionLogInAgain:
-		login := newWeReadLoginModel(newWeReadLoginClient())
+		login := newWeReadLoginModel(newWeReadClient())
 		next, _ := login.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 		login = next.(wereadLoginModel)
 		m.wereadLogin = &login
@@ -201,7 +201,7 @@ func (m settingsModel) wereadAccountView(w, h int) tea.View {
 			"  Scan a QR code with WeChat to let zlib import",
 			"  books into your WeRead shelf.",
 			"",
-			label("  zlib signs in as the WeRead e-ink app. WeRead"),
+			label("  zlib uses WeRead web sign-in. WeRead"),
 			label("  may ask for verification in its own app.")}
 	}
 	actions := []string{""}

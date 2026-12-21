@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/server"
@@ -596,9 +595,8 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 }
 
 type webQR struct {
-	client  *weread.Client
-	code    weread.QRCode
-	expires time.Time
+	client *weread.Client
+	code   weread.QRCode
 }
 
 func (p webPreferences) weReadClient(opts ...weread.Option) *weread.Client {
@@ -613,23 +611,31 @@ func (a *webApp) weRead(w http.ResponseWriter, r *http.Request) {
 	defer a.qrMu.Unlock()
 	switch r.PathValue("action") {
 	case "start":
-		creds, _ := config.LoadWeRead()
-		c := a.snapshot().weReadClient(weread.WithCredentials(weread.Credentials{DeviceID: creds.DeviceID}))
+		c := a.snapshot().weReadClient()
 		qr, err := c.RequestQRCode(r.Context())
 		if err != nil {
 			webError(w, err)
 			return
 		}
-		a.qr = &webQR{c, qr, time.Now().Add(4 * time.Minute)}
+		a.qr = &webQR{c, qr}
 		server.JSON(w, map[string]string{"url": qr.URL})
 	case "confirm":
+		var input struct{ OTP string }
+		if !server.Read(w, r, &input) {
+			return
+		}
 		q := a.qr
 		a.qr = nil
-		if q == nil || time.Now().After(q.expires) {
+		if q == nil {
 			server.Fail(w, 400, "invalid_input")
 			return
 		}
-		if _, err := finishWeReadLogin(r.Context(), q.client, q.code, func() {}); err != nil {
+		if _, err := finishWeReadLogin(r.Context(), q.client, q.code, input.OTP); err != nil {
+			if errors.Is(err, weread.ErrOTPRequired) {
+				a.qr = q
+				server.JSON(w, map[string]bool{"needsCode": true})
+				return
+			}
 			webError(w, err)
 			return
 		}

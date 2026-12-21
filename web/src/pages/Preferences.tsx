@@ -378,6 +378,7 @@ function Security() {
 function WeRead({ connected }: { connected: boolean }) {
   const t = useT();
   const [url, set] = useState("");
+  const [otp, setOTP] = useState<string | null>(null);
   return (
     <>
       {connected ? (
@@ -393,9 +394,10 @@ function WeRead({ connected }: { connected: boolean }) {
         <>
           <Action
             title={t("Get login QR code", "获取登录二维码")}
-            run={async () =>
-              set((await api<{ url: string }>("weread/start", {})).url)
-            }
+            run={async () => {
+              set((await api<{ url: string }>("weread/start", {})).url);
+              setOTP(null);
+            }}
           />
           {url && (
             <>
@@ -412,9 +414,28 @@ function WeRead({ connected }: { connected: boolean }) {
                   "请使用微信扫码并在手机确认。",
                 )}
               </p>
+              {otp !== null && (
+                <label>
+                  {t("Verification code on your phone", "手机上显示的验证码")}
+                  <input
+                    type="password"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    value={otp}
+                    onChange={(event) => setOTP(event.target.value)}
+                  />
+                </label>
+              )}
               <Action
                 title={t("Finish authorization", "完成授权")}
-                run={() => api("weread/confirm", {})}
+                run={async () => {
+                  const result = await api<{ needsCode?: boolean }>(
+                    "weread/confirm",
+                    otp === null ? {} : { otp },
+                  );
+                  setOTP(result.needsCode ? "" : null);
+                  if (!result.needsCode) set("");
+                }}
               />
             </>
           )}

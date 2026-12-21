@@ -26,7 +26,7 @@ func countWeReadRequests(t *testing.T) *blockingTransport {
 	prev := newWeReadClient
 	t.Cleanup(func() { newWeReadClient = prev })
 	newWeReadClient = func(opts ...weread.Option) *weread.Client {
-		return weread.NewClient(append(opts, weread.WithHTTPClient(&http.Client{Transport: transport}))...)
+		return weread.NewClient(append(opts, weread.WithTransport(transport))...)
 	}
 	return transport
 }
@@ -75,7 +75,7 @@ func TestWeReadLoginInitStartsOneFlow(t *testing.T) {
 
 func TestWeReadImportInitStartsOneImport(t *testing.T) {
 	transport := countWeReadRequests(t)
-	creds := weread.Credentials{VID: "1001", AccessToken: "a", RefreshToken: "r", DeviceID: "d"}
+	creds := weread.Credentials{VID: "1001", SessionKey: "fixture"}
 	m := newWeReadImportModel(writeTempFile(t, "Dune.epub"), newWeReadClient(weread.WithCredentials(creds)))
 	m.Init()
 	m.Init()

@@ -33,7 +33,7 @@ func offlineWeRead(t *testing.T) {
 	prev := newWeReadClient
 	t.Cleanup(func() { newWeReadClient = prev })
 	newWeReadClient = func(opts ...weread.Option) *weread.Client {
-		return weread.NewClient(append(opts, weread.WithHTTPClient(&http.Client{Transport: offlineTransport{}}))...)
+		return weread.NewClient(append(opts, weread.WithTransport(offlineTransport{}))...)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestStandaloneWeReadErrorsUseWeReadTitle(t *testing.T) {
 }
 
 func TestWeReadErrorsMapToExitCodesAndHints(t *testing.T) {
-	expired := fmt.Errorf("refresh: %w", weread.ErrSessionExpired)
+	expired := fmt.Errorf("import: %w", weread.ErrSessionExpired)
 	for err, want := range map[error]int{
 		weread.ErrNotLoggedIn: exitAuth,
 		expired:               exitAuth,
@@ -164,8 +164,40 @@ func TestWeReadErrorsMapToExitCodesAndHints(t *testing.T) {
 	}
 }
 
+func TestWeReadLoginReportsVerificationCodeReadFailure(t *testing.T) {
+	isolateConfigHome(t)
+	fakeWeReadAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/auth/getLoginUid":
+			fmt.Fprint(w, `{"uid":"ticket"}`)
+		case "/api/auth/getLoginInfo":
+			fmt.Fprint(w, `{"logicCode":"NEED_OTP"}`)
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	defer reader.Close()
+	original := os.Stdin
+	os.Stdin = reader
+	defer func() { os.Stdin = original }()
+
+	defer resetFlag(t, "weread", "login", "qr-png")
+	_, err = executeRootForTest(t, "weread", "login", "--qr-png")
+	if err == nil || errors.Is(err, weread.ErrOTPRequired) || !strings.Contains(err.Error(), "read verification code") {
+		t.Fatalf("expected a verification code read error, got %v", err)
+	}
+	if _, err := config.LoadWeRead(); !errors.Is(err, weread.ErrNotLoggedIn) {
+		t.Fatalf("expected no saved login, got %v", err)
+	}
+}
+
 func TestRenderQRDrawsEvenRows(t *testing.T) {
-	art, err := renderQR("https://open.weixin.qq.com/connect/confirm?uuid=0123456789abcdef")
+	art, err := renderQR("https://weread.qq.com/web/confirm?uid=0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +219,7 @@ func TestRenderQRDrawsEvenRows(t *testing.T) {
 // Decoding the half blocks back into modules must reproduce the encoder's
 // matrix, quiet zone included.
 func TestRenderQRMatchesModules(t *testing.T) {
-	const content, quiet = "https://open.weixin.qq.com/connect/confirm?uuid=fixture", qrQuietSpec
+	const content, quiet = "https://weread.qq.com/web/confirm?uid=fixture", qrQuietSpec
 	code, err := encodeQR(content)
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +249,7 @@ func TestWeReadCredentialsRoundTrip(t *testing.T) {
 	if _, err := config.LoadWeRead(); !errors.Is(err, weread.ErrNotLoggedIn) {
 		t.Fatalf("LoadWeRead without a file = %v", err)
 	}
-	creds := weread.Credentials{VID: "1", AccessToken: "a", RefreshToken: "r", DeviceID: "d"}
+	creds := weread.Credentials{VID: "1", SessionKey: "fixture"}
 	if err := config.SaveWeRead(creds); err != nil {
 		t.Fatal(err)
 	}

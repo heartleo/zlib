@@ -10,7 +10,7 @@ import (
 
 func TestUserInfoReadsNicknameAndKeys(t *testing.T) {
 	f := newFake(t)
-	f.mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
+	f.mux.HandleFunc("GET /web/user", func(w http.ResponseWriter, r *http.Request) {
 		f.record(r)
 		if r.URL.Query().Get("userVid") != "1001" {
 			t.Errorf("userVid = %q", r.URL.Query().Get("userVid"))
@@ -45,7 +45,7 @@ func TestUserInfoReadsNicknameAndKeys(t *testing.T) {
 func TestUserInfoFindsNestedNameAndToleratesMissingName(t *testing.T) {
 	f := newFake(t)
 	body := map[string]any{"user": map[string]any{"name": "Nested"}}
-	f.mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, body) })
+	f.mux.HandleFunc("GET /web/user", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, body) })
 	c := f.client(WithCredentials(testCreds()))
 	info, err := c.UserInfo(context.Background())
 	if err != nil || info.Name != "Nested" || strings.Join(info.Keys, ",") != "user,user.name" {

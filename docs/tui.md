@@ -252,7 +252,9 @@ stay visible until dismissed; non-interactive sends do not open a confirmation.
 `zlib weread`, `weread login` and `weread import <file>` reuse the `/weread`
 pages the same way. The login page renders the QR code black on white so it
 scans on dark terminals, offers `r` for a new code after expiry or a declined
-login, and asks for a larger terminal when the code does not fit. Kindle and
+login, and asks for a larger terminal when the code does not fit. If WeRead
+requests a verification code, enter the digits shown on your phone and press
+Enter. Esc cancels without saving the login. Kindle and
 WeRead file pickers open in the default download directory.
 
 `/meta` looks a local book up online and fixes its metadata; it needs no
