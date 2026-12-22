@@ -273,7 +273,7 @@
     <div class="cmd-grid">
       <div class="cmd-list" role="tablist" aria-label="Commands" data-r>
         <p class="cmd-group" aria-hidden="true"><span data-i18n="en">Find books</span><span data-i18n="zh">找书</span></p>
-        <button type="button" role="tab" aria-selected="true" data-cmd="search"><span class="k">search</span><span class="d"><span data-i18n="en">Filter by year, language, format</span><span data-i18n="zh">按年份、语言与格式筛选</span></span></button>
+        <button type="button" role="tab" aria-selected="true" data-cmd="search"><span class="k">search</span><span class="d"><span data-i18n="en">Find books and articles</span><span data-i18n="zh">搜索图书和论文</span></span></button>
         <button type="button" role="tab" aria-selected="false" data-cmd="recommended"><span class="k">recommended</span><span class="d"><span data-i18n="en">Also most-popular and favorites</span><span data-i18n="zh">另含 most-popular 与 favorites</span></span></button>
         <p class="cmd-group" aria-hidden="true"><span data-i18n="en">Get &amp; read</span><span data-i18n="zh">获取与阅读</span></p>
         <button type="button" role="tab" aria-selected="false" data-cmd="download"><span class="k">download</span><span class="d"><span data-i18n="en">Fetch a book by ID</span><span data-i18n="zh">按 ID 下载图书</span></span></button>
@@ -1108,7 +1108,7 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
   /* the line under the window: how to go further, in both languages */
   const NOTES = {
     login: ["Logged in through a browser? Use <code>--cookies FILE</code>.", "在浏览器里登录过？可用 <code>--cookies FILE</code> 导入会话。"],
-    search: ["No query? <code>search</code> opens a filter form.", "不带关键词时，<code>search</code> 会打开筛选表单。"],
+    search: ["Add <code>--type article</code> to find papers by DOI or keyword.", "加上 <code>--type article</code>，用 DOI 或关键词查找论文。"],
     download: ["Add <code>--send-to-kindle</code> or <code>--send-to-weread</code> to deliver it when it lands.", "加上 <code>--send-to-kindle</code> 或 <code>--send-to-weread</code>，下载完成后直接投递。"],
     meta: ["Add <code>--fetch</code> to look up online catalogues, or <code>--rename</code> to tidy the file name. Needs no login.", "加上 <code>--fetch</code> 可在线查询书目元数据，加 <code>--rename</code> 自动规范文件名，无需登录。"],
     opds: ["Set <code>ZLIB_OPDS_PASSWORD</code> and <code>--addr 0.0.0.0:8080</code> to reach it from another device.", "用 <code>--addr 0.0.0.0:8080</code> 开放局域网访问时，需设置 <code>ZLIB_OPDS_PASSWORD</code>。"],
