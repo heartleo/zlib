@@ -285,6 +285,22 @@ export function msg(code: string) {
     ],
     kindle_settings: ["Configure Kindle delivery first.", "请先配置 Kindle。"],
     weread_settings: ["Connect WeRead first.", "请先授权微信读书。"],
+    weread_unconfirmed: [
+      "WeRead hasn’t confirmed the import. Check your shelf before retrying. Another attempt may count toward your limit.",
+      "微信读书尚未确认导入结果。请先检查书架，重试可能会再次消耗导入额度。",
+    ],
+    weread_expired: [
+      "The WeRead QR code expired. Get a new code and scan it again.",
+      "微信读书二维码已过期，请重新获取并扫码。",
+    ],
+    weread_declined: [
+      "You declined the login in WeChat. Get a new QR code to try again.",
+      "已在微信中取消授权。如需登录，请重新获取二维码。",
+    ],
+    weread_login_failed: [
+      "Couldn’t sign in to WeRead. Get a new QR code and try again.",
+      "微信读书登录失败，请重新获取二维码后重试。",
+    ],
     empty_download: [
       "The book was empty. Check the mirror and your quota before retrying.",
       "下载的文件为空，请检查镜像和剩余额度后再试。",

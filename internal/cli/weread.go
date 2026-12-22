@@ -406,7 +406,7 @@ func completePlainLogin(ctx context.Context, c *weread.Client, qr weread.QRCode,
 		if !errors.Is(err, weread.ErrOTPRequired) {
 			break
 		}
-		fmt.Fprint(status, "Enter the verification code shown on your phone: ")
+		fmt.Fprint(status, verificationPrompt(err)+" ")
 		b, readErr := term.ReadPassword(os.Stdin.Fd())
 		fmt.Fprintln(status)
 		if readErr != nil {
@@ -437,6 +437,13 @@ func finishWeReadLogin(ctx context.Context, c *weread.Client, qr weread.QRCode, 
 		return weread.Credentials{}, fmt.Errorf("save WeRead login: %w", err)
 	}
 	return creds, nil
+}
+
+func verificationPrompt(err error) string {
+	if errors.Is(err, weread.ErrOTPMismatch) {
+		return "Incorrect code. Enter the code on your phone again."
+	}
+	return "Enter the verification code shown on your phone."
 }
 
 // confirmWeReadLogin lets the caller decide when a completed login is safe to save.
@@ -521,13 +528,13 @@ func wereadErrorHint(err error, loginStep string) string {
 	case errors.Is(err, weread.ErrNotLoggedIn):
 		return loginStep + " and scan the QR code with WeChat."
 	case errors.Is(err, weread.ErrSessionExpired):
-		return "WeRead no longer accepts the saved login. " + loginStep + " to sign in again, then repeat the import."
+		return "WeRead no longer accepts the saved login. " + loginStep + " to sign in again, then retry."
 	case errors.Is(err, weread.ErrVerificationRequired):
 		return "Open WeRead on your phone, complete any prompt there, then retry later."
 	case errors.Is(err, weread.ErrImportLimit):
 		return "Without a paid membership WeRead keeps at most 200 imported books; remove some from the shelf, or wait if the message names a time limit."
 	case errors.Is(err, weread.ErrRateLimited):
-		return "Wait a while before importing again."
+		return "Wait a while before trying again."
 	case errors.Is(err, weread.ErrImportParseFailed):
 		return "Check that the file opens in an ebook reader, or convert it to EPUB."
 	case errors.Is(err, weread.ErrFileTooLarge):

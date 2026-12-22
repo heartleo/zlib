@@ -46,6 +46,25 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test("unconfirmed WeRead imports prompt a shelf check without retrying", async ({
+  page,
+  signedIn: base,
+}) => {
+  let attempts = 0;
+  await page.route("**/api/v1/download/**", (route) => {
+    attempts++;
+    return route.fulfill({ status: 502, json: { error: "weread_unconfirmed" } });
+  });
+  await page.goto(base + "/popular");
+  await page.getByRole("button", { name: /Coastal Atlas/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "WeRead", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Check your shelf before retrying",
+  );
+  expect(attempts).toBe(1);
+});
+
 test("download to this device preserves the attachment and spends no second quota on a saved copy", async ({
   page,
   signedIn: base,

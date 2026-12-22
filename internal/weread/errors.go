@@ -7,6 +7,7 @@ import (
 
 var (
 	ErrOTPRequired = errors.New("WeRead requires a verification code from your phone")
+	ErrOTPMismatch = fmt.Errorf("incorrect code: %w", ErrOTPRequired)
 	// ErrNotLoggedIn means no WeRead credentials are saved.
 	ErrNotLoggedIn = errors.New("not logged in to WeRead")
 	// ErrSessionExpired means WeRead rejected the web session.

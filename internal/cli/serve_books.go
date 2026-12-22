@@ -465,6 +465,10 @@ func (p webPreferences) prepareDelivery(target string) (webDelivery, string) {
 
 func (send webDelivery) deliver(w http.ResponseWriter, r *http.Request, file string) {
 	if err := send(r.Context(), file); err != nil {
+		if errors.Is(err, weread.ErrImportUnconfirmed) {
+			server.Fail(w, 502, "weread_unconfirmed")
+			return
+		}
 		server.Fail(w, 502, "delivery_failed")
 		return
 	}
@@ -614,7 +618,7 @@ func (a *webApp) weRead(w http.ResponseWriter, r *http.Request) {
 		c := a.snapshot().weReadClient()
 		qr, err := c.RequestQRCode(r.Context())
 		if err != nil {
-			webError(w, err)
+			server.Fail(w, 502, "weread_login_failed")
 			return
 		}
 		a.qr = &webQR{c, qr}
@@ -627,16 +631,25 @@ func (a *webApp) weRead(w http.ResponseWriter, r *http.Request) {
 		q := a.qr
 		a.qr = nil
 		if q == nil {
-			server.Fail(w, 400, "invalid_input")
+			server.Fail(w, 410, "weread_expired")
 			return
 		}
 		if _, err := finishWeReadLogin(r.Context(), q.client, q.code, input.OTP); err != nil {
-			if errors.Is(err, weread.ErrOTPRequired) {
+			switch {
+			case errors.Is(err, weread.ErrOTPRequired):
 				a.qr = q
-				server.JSON(w, map[string]bool{"needsCode": true})
-				return
+				result := map[string]bool{"needsCode": true}
+				if errors.Is(err, weread.ErrOTPMismatch) {
+					result["incorrect"] = true
+				}
+				server.JSON(w, result)
+			case errors.Is(err, weread.ErrQRExpired):
+				server.Fail(w, 410, "weread_expired")
+			case errors.Is(err, weread.ErrQRDeclined):
+				server.Fail(w, 409, "weread_declined")
+			default:
+				server.Fail(w, 502, "weread_login_failed")
 			}
-			webError(w, err)
 			return
 		}
 		server.JSON(w, true)

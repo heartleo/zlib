@@ -21,6 +21,9 @@ type QRCode struct {
 	expires time.Time
 }
 
+// ExpiresAt is the deadline for both scanning and verification code entry.
+func (qr QRCode) ExpiresAt() time.Time { return qr.expires }
+
 func (c *Client) Ping(ctx context.Context) error {
 	_, err := c.RequestQRCode(ctx)
 	return err
@@ -120,8 +123,10 @@ func (c *Client) WaitForConfirmation(ctx context.Context, qr QRCode, otp string)
 			return nil
 		}
 		switch reply.LogicCode {
-		case "NEED_OTP", "OTP_NOT_MATCH":
+		case "NEED_OTP":
 			return ErrOTPRequired
+		case "OTP_NOT_MATCH":
+			return ErrOTPMismatch
 		case "OTP_EXPIRED", "QR_EXPIRED":
 			return ErrQRExpired
 		case "LOGIN_CANCEL", "LOGIN_DECLINED":
