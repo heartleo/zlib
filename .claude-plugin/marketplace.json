@@ -1,7 +1,7 @@
 {
   "name": "zlib-plugin-cc",
   "metadata": {
-    "description": "Give Claude a Z-Library client. /zlib searches, downloads, and send to Kindle; /zlib:metadata fixes e-book metadata."
+    "description": "Search Z-Library books and articles, send files to Kindle or WeRead, and edit e-book metadata."
   },
   "owner": {
     "name": "heartleo"
@@ -10,7 +10,7 @@
     {
       "name": "zlib",
       "source": "./plugins/zlib",
-      "description": "Search and download books, send to Kindle, look up and edit e-book metadata.",
+      "description": "Find books and papers by keyword or DOI, send files to Kindle or WeRead, and edit metadata.",
       "category": "productivity"
     }
   ]
