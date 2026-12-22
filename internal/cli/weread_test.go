@@ -280,6 +280,45 @@ func TestImportToWeReadRequiresLogin(t *testing.T) {
 	}
 }
 
+func TestMCPWeReadProfile(t *testing.T) {
+	isolateConfigHome(t)
+	fakeWeReadAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/web/user" || r.URL.Query().Get("userVid") != "42" {
+			t.Errorf("unexpected WeRead profile request")
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"name":"Reader","avatar":"private-fixture"}`)
+	})
+	session := connectMCPTestSession(t, mcpServerOptions{ReadOnly: true}, nil)
+	call := func() *mcp.CallToolResult {
+		t.Helper()
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_weread_profile", Arguments: map[string]any{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := call(); !res.IsError || !strings.Contains(toolText(t, res), "zlib weread login") {
+		t.Fatal("missing WeRead login instructions")
+	}
+	if err := config.SaveWeRead(weread.Credentials{VID: "42", Name: "Cached", SessionKey: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	res := call()
+	if res.IsError {
+		t.Fatal("profile lookup failed")
+	}
+	var profile map[string]any
+	decodeToolJSON(t, res, &profile)
+	if len(profile) != 2 || profile["name"] != "Reader" || profile["vid"] != "42" || strings.Contains(toolText(t, res), "fixture") {
+		t.Fatal("expected only the current WeRead nickname and VID")
+	}
+	if creds, err := config.LoadWeRead(); err != nil || creds.Name != "Cached" {
+		t.Fatal("read-only profile lookup changed the saved login")
+	}
+}
+
 func TestMCPImportToWeReadAsksForLoginAndHonorsAllowedDir(t *testing.T) {
 	withDemoMCPFixtures(t)
 	offlineWeRead(t)

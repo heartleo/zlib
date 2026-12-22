@@ -44,7 +44,8 @@ func TestMCPCancelledCallsNeverLoadAccountOrSend(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	calls := map[string]func() error{
-		"profile": func() error { _, _, err := handleMCPGetProfile(ctx, nil, mcpEmptyInput{}); return err },
+		"profile":        func() error { _, _, err := handleMCPGetProfile(ctx, nil, mcpEmptyInput{}); return err },
+		"weread profile": func() error { _, _, err := handleMCPGetWeReadProfile(ctx, nil, mcpEmptyInput{}); return err },
 		"search": func() error {
 			_, _, err := handleMCPSearchBooks(ctx, nil, mcpSearchBooksInput{Query: "fixture"})
 			return err
@@ -138,7 +139,10 @@ func TestMCPHistoryDoesNotHideEnrichmentFailures(t *testing.T) {
 				}
 				details.Add(1)
 				w.WriteHeader(tc.status)
-				_ = json.NewEncoder(w).Encode(map[string]any{"success": 1, "book": map[string]any{"id": 42, "hash": "abc", "title": "Fixture", "extension": tc.detailExtension, "filesizeString": tc.detailSize}})
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": 1, "book": map[string]any{
+					"id": 42, "hash": "abc", "title": "Fixture", "extension": tc.detailExtension, "filesizeString": tc.detailSize,
+					"content_type": "article", "identifier": "10.1234/fixture",
+				}})
 			}))
 			defer server.Close()
 			useMCPFixtureClient(t, server.URL)
@@ -156,6 +160,9 @@ func TestMCPHistoryDoesNotHideEnrichmentFailures(t *testing.T) {
 				if len(history.Items) != 1 || history.Items[0].Size != "4 MB" || history.Items[0].ID != "42:abc" {
 					t.Fatalf("history metadata not completed: %+v", history)
 				}
+				if item := history.Items[0]; item.DOI != "10.1234/fixture" || item.ContentType != zlib.ContentArticle {
+					t.Fatalf("history dropped article metadata from the detail response: %+v", item)
+				}
 			}
 		})
 	}
@@ -168,12 +175,13 @@ func TestMCPIndependentWriteCapabilities(t *testing.T) {
 		hidden []string
 		count  int
 	}{
-		{"download", mcpServerOptions{DisableDownload: true}, []string{"download_book"}, 14},
-		{"delete", mcpServerOptions{DisableHistoryDelete: true}, []string{"delete_download_history"}, 14},
-		{"kindle", mcpServerOptions{DisableKindle: true}, []string{"send_to_kindle"}, 14},
-		{"weread", mcpServerOptions{DisableWeRead: true}, []string{"import_to_weread"}, 14},
-		{"metadata edit", mcpServerOptions{DisableMetadataEdit: true}, []string{"edit_metadata"}, 14},
-		{"read only", mcpServerOptions{ReadOnly: true}, []string{"download_book", "delete_download_history", "send_to_kindle", "import_to_weread", "edit_metadata"}, 10},
+		{"download", mcpServerOptions{DisableDownload: true}, []string{"download_book"}, 15},
+		{"delete", mcpServerOptions{DisableHistoryDelete: true}, []string{"delete_download_history"}, 15},
+		{"kindle", mcpServerOptions{DisableKindle: true}, []string{"send_to_kindle"}, 15},
+		{"weread", mcpServerOptions{DisableWeRead: true}, []string{"get_weread_profile", "import_to_weread"}, 14},
+		{"metadata edit", mcpServerOptions{DisableMetadataEdit: true}, []string{"edit_metadata"}, 15},
+		{"read only", mcpServerOptions{ReadOnly: true}, []string{"download_book", "delete_download_history", "send_to_kindle", "import_to_weread", "edit_metadata"}, 11},
+		{"read only without weread", mcpServerOptions{ReadOnly: true, DisableWeRead: true}, []string{"get_weread_profile", "import_to_weread"}, 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			session := connectMCPTestSession(t, tc.opts, nil)
@@ -216,6 +224,9 @@ func TestMCPIndependentWriteCapabilities(t *testing.T) {
 					}
 				}
 				ctx := context.WithValue(context.Background(), mcpOptionsKey{}, tc.opts)
+				if _, _, err := handleMCPGetWeReadProfile(ctx, nil, mcpEmptyInput{}); err == nil || !strings.Contains(err.Error(), "disabled") {
+					t.Fatal("disabled WeRead lookup reached the account")
+				}
 				if _, _, err := handleMCPDownloadBook(ctx, nil, mcpDownloadBookInput{ID: "42:abc", SendToWeRead: true}); err == nil {
 					t.Fatal("handler did not enforce WeRead restriction independently of schema")
 				}
@@ -243,6 +254,7 @@ func TestMCPSchemaRejectsInvalidSearchInputs(t *testing.T) {
 		{"query": "fixture", "from_year": 99},
 		{"query": "fixture", "to_year": 10000},
 		{"query": "fixture", "order": "bogus"},
+		{"query": "fixture", "type": "articles"},
 		{"query": ""},
 	} {
 		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "search_books", Arguments: args})
@@ -277,16 +289,24 @@ func TestSearchFlagsAndMCPShareNormalization(t *testing.T) {
 	cmd.Flags().Int("to-year", 2020, "")
 	cmd.Flags().Bool("exact", true, "")
 	cmd.Flags().String("order", " popular ", "")
-	fromFlags, err := searchOptsFromFlags(cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fromMCP, err := searchOptsFromMCPInput(mcpSearchBooksInput{Extensions: []string{" .epub ", "EPUB", " pdf "}, Languages: []string{" English ", ""}, FromYear: 2000, ToYear: 2020, Exact: true, Order: " popular "})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(fromFlags, fromMCP) || len(fromMCP.Extensions) != 2 || len(fromMCP.Languages) != 1 {
-		t.Fatalf("inconsistent search normalization: flags=%+v mcp=%+v", fromFlags, fromMCP)
+	for _, catalog := range []zlib.ContentType{zlib.ContentBook, zlib.ContentArticle} {
+		if err := cmd.Flags().Set("type", string(catalog)); err != nil {
+			t.Fatal(err)
+		}
+		fromFlags, err := searchOptsFromFlags(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fromMCP, err := searchOptsFromMCPInput(mcpSearchBooksInput{
+			ContentType: catalog, Extensions: []string{" .epub ", "EPUB", " pdf "},
+			Languages: []string{" English ", ""}, FromYear: 2000, ToYear: 2020, Exact: true, Order: " popular ",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(fromFlags, fromMCP) || len(fromMCP.Extensions) != 2 || len(fromMCP.Languages) != 1 {
+			t.Fatalf("inconsistent %s search normalization: flags=%+v mcp=%+v", catalog, fromFlags, fromMCP)
+		}
 	}
 }
 

@@ -33,6 +33,12 @@ func loadHistoryPage(ctx context.Context, c *zlib.Client, page int, formatFilter
 			if item.Size == "" {
 				result.Items[i].Size = detail.Size
 			}
+			if item.ContentType == "" {
+				result.Items[i].ContentType = detail.ContentType
+			}
+			if item.DOI == "" && result.Items[i].ContentType == zlib.ContentArticle {
+				result.Items[i].DOI = detail.DOI
+			}
 		}
 	}
 	formatFilter = strings.TrimPrefix(strings.TrimSpace(formatFilter), ".")

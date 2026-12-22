@@ -3,7 +3,7 @@
 [README](../README.md) · [Agents and scripts](agents.md)
 
 `zlib mcp` runs a local stdio [Model Context Protocol](https://modelcontextprotocol.io)
-server. It exposes search, book details, feeds, history, quota, domain checks,
+server. It exposes book and article search, details, feeds, history, quota, domain checks,
 downloads, Kindle and WeRead delivery, and metadata lookup and editing for local
 ebooks as tools with structured inputs and outputs. It
 uses the same session (`~/.config/zlib/session.json`) and `.env` settings as the
@@ -163,7 +163,7 @@ Add flags after `mcp`, for example `"args": ["mcp", "--read-only"]`:
 | `--disable-download` | Hide `download_book` |
 | `--disable-history-delete` | Hide `delete_download_history` |
 | `--disable-kindle` | Hide `send_to_kindle` and block delivery after a download |
-| `--disable-weread` | Hide `import_to_weread` and block WeRead import after a download |
+| `--disable-weread` | Hide `get_weread_profile` and `import_to_weread`, and block WeRead import after a download |
 | `--disable-metadata-edit` | Hide `edit_metadata`; the agent can still read and look up metadata |
 | `--allowed-dir <dir>` | Keep downloads, Kindle attachments, WeRead imports and every metadata tool inside one folder |
 | `--log-level <level>` | `off`, `error`, `warn` (default), `info` or `debug`, to stderr |
@@ -173,7 +173,8 @@ Each flag can also be set from the environment as `ZLIB_MCP_<FLAG>`, such as
 configures a server with environment variables. A flag on the command line wins,
 and an empty variable counts as unset.
 
-`--read-only` overrides the individual `--disable-*` flags. `--allowed-dir` also
+`--read-only` hides all write tools. Add `--disable-weread` to hide the
+WeRead account lookup too. `--allowed-dir` also
 rejects paths that leave the folder through symlinks or Windows junctions.
 Downloads without a `dir` go to `ZLIB_DOWNLOAD_DIR` when it lies inside that
 folder, otherwise to the folder itself. `--log-level` logs tool names, durations
@@ -189,7 +190,8 @@ require client approval for it, and use `dry_run` first. Lookups send the book's
 title and authors to online catalogues. Kindle delivery reads a local file and
 emails it to the configured recipient. WeRead import uploads a local file to the
 user's WeRead shelf and counts toward WeRead's import limits; the user
-logs in with `zlib weread login` in a terminal, never through the agent. Require
+logs in with `zlib weread login` and enters any verification code in their own
+terminal. Keep QR codes and verification codes out of chat. Require
 client approval for these actions
 and for history deletion; tool annotations are hints, not authorization.
 Read-only mode still exposes account details and history. Without
@@ -197,6 +199,19 @@ Read-only mode still exposes account details and history. Without
 `check_domains` takes no proxy argument; it uses `ZLIB_PROXY` when set. It also
 probes the user's own mirrors. MCP cannot add or remove mirrors: the user runs
 `zlib mirrors add` in a terminal, then restarts the server.
+
+`search_books` defaults to `"type": "book"`, even for a DOI. For papers, pass
+`"type": "article"` with keywords, a DOI, or a link to `doi.org` or `dx.doi.org`.
+For example, use these arguments to search by DOI:
+
+```json
+{"type": "article", "query": "https://doi.org/10.1234/example"}
+```
+
+Article results use the same `books` array. Search, `get_book` and
+`get_download_history` include `content_type` and `doi` when available.
+Pass the full `id` to `get_book` or `download_book`. Article downloads
+preserve the original file. Keep `type` and filters on subsequent pages.
 
 MCP search accepts `count` from 1 to 50 (default 10) and pages starting at 1.
 Year filters accept 1000 through 9999, or 0 to leave a bound unset. Invalid
@@ -228,16 +243,17 @@ existing book.
 
 | Tool | Mode | Description |
 | --- | --- | --- |
-| `search_books` | Read | Search books with format, language, year, and order filters |
-| `get_book` | Read | Fetch book metadata and description by `id:hash` |
+| `search_books` | Read | Search books or articles with format, language, year, and order filters |
+| `get_book` | Read | Fetch book or article metadata and description by `id:hash` |
 | `get_recommended_books` | Read | Personalized recommendations for the signed-in account |
 | `get_most_popular_books` | Read | Most popular books on Z-Library |
 | `get_saved_books` | Read | Paged favorite books |
 | `get_download_history` | Read | Paged download history with optional format filter |
 | `get_profile` | Read | Account profile and daily quota |
+| `get_weread_profile` | Read | Fetch the signed-in WeRead account ID (`vid`) and nickname (`name`) without updating the saved login. Takes no arguments. |
 | `check_domains` | Read | Probe known mirrors to find reachable domains |
-| `download_book` | Write | Download a book by `id:hash` with MCP progress notifications. Writes the record's valid ISBN into the saved file's metadata and reports it as `isbn`, and for an EPUB the Z-Library ID as `zlib_id`; pass `no_embed` to leave the file untouched ([details](usage.md#download)) |
-| `delete_download_history` | Write | Remove an entry from remote history by ID or `id:hash` |
+| `download_book` | Write | Download a book or article by `id:hash` with progress notifications. For books, pass `no_embed` to skip writing the ISBN and EPUB record ID ([details](usage.md#download-a-result)). |
+| `delete_download_history` | Write | Remove a remote history entry by ID or `id:hash`. Returns `success` and `id`. Local files stay in place. |
 | `send_to_kindle` | Write | Send a local ebook file to Kindle via SMTP |
 | `import_to_weread` | Write | Import a local EPUB, PDF, MOBI, AZW3 or TXT file into WeRead ([guide](weread.md)) |
 | `read_metadata` | Read | Read a local ebook's metadata offline, what a lookup would search for, and the name `rename` would give it |

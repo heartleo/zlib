@@ -3,8 +3,8 @@
   "name": "zlib",
   "display_name": "Z-Library",
   "version": "0.0.0",
-  "description": "Search and download Z-Library books, fix e-book metadata, and send books to Kindle or WeRead.",
-  "long_description": "Runs the zlib CLI as a local MCP server. Search Z-Library, read book details, download books, browse saved books and download history, look up and fix the metadata of local e-books, and send files to a Kindle or a WeRead shelf. It uses the Z-Library session you create with `zlib login` in a terminal (install the zlib CLI to log in); the agent never sees your password.",
+  "description": "Find Z-Library books and articles, download files, edit metadata, and send to Kindle or WeRead.",
+  "long_description": "Runs the zlib CLI as a local MCP server. Search for books or papers, look up articles by DOI, view details, download files, browse saved books and download history, look up and fix the metadata of local e-books, and send files to a Kindle or a WeRead shelf. It uses the Z-Library session you create with `zlib login` in a terminal (install the zlib CLI to log in); the agent never sees your password.",
   "author": {
     "name": "heartleo",
     "url": "https://github.com/heartleo"
@@ -17,7 +17,7 @@
   "documentation": "https://github.com/heartleo/zlib/blob/main/docs/mcp.md",
   "support": "https://github.com/heartleo/zlib/issues",
   "license": "MIT",
-  "keywords": ["z-library", "books", "ebook", "epub", "metadata", "kindle", "weread"],
+  "keywords": ["z-library", "books", "articles", "doi", "ebook", "epub", "metadata", "kindle", "weread"],
   "privacy_policies": ["https://github.com/heartleo/zlib/blob/main/docs/privacy.md"],
   "server": {
     "type": "binary",
@@ -32,15 +32,16 @@
     }
   },
   "tools": [
-    {"name": "search_books", "description": "Search Z-Library books with format, language, year and sort filters."},
-    {"name": "get_book", "description": "Fetch a book's details and description by id:hash."},
+    {"name": "search_books", "description": "Search books or set type to article for papers by keyword, DOI or DOI link."},
+    {"name": "get_book", "description": "Fetch book or article details by id:hash."},
     {"name": "get_recommended_books", "description": "List personalized recommendations."},
     {"name": "get_most_popular_books", "description": "List the most popular books."},
     {"name": "get_saved_books", "description": "List favorite books."},
     {"name": "get_download_history", "description": "List download history."},
     {"name": "get_profile", "description": "Show the account profile and daily quota."},
+    {"name": "get_weread_profile", "description": "Show the signed-in WeRead account ID and nickname."},
     {"name": "check_domains", "description": "Probe Z-Library mirrors for reachable domains."},
-    {"name": "download_book", "description": "Download a book, optionally sending it to Kindle or WeRead."},
+    {"name": "download_book", "description": "Download a book or article, optionally sending it to Kindle or WeRead."},
     {"name": "delete_download_history", "description": "Remove an entry from remote download history."},
     {"name": "send_to_kindle", "description": "Email a local e-book to the configured Kindle address."},
     {"name": "import_to_weread", "description": "Import a local e-book into the WeRead shelf."},

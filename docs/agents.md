@@ -57,6 +57,9 @@ After [installing the plugin](../README.md#agent-setup), try:
 > Use zlib to find The Pragmatic Programmer in EPUB. Show the title, author,
 > year and file size before downloading.
 
+> Use zlib to find the paper with DOI 10.1234/example. Show the title,
+> authors and DOI before downloading.
+
 To fix a local e-book's metadata, give the agent the file path; it looks the book
 up and writes only the fields you agree to ([Metadata](metadata.md)):
 
@@ -68,7 +71,8 @@ The metadata skill uses the MCP tools `read_metadata`, `lookup_metadata` and
 
 For Kindle delivery, complete [SMTP setup](kindle.md) first, then provide the local
 file path when asking the agent to send it. For WeRead, run `zlib weread login`
-yourself first; the agent can then use `zlib weread import <file> --json` or
+yourself first. Check the connected account with `zlib weread whoami --json`
+or the MCP tool `get_weread_profile`. The agent can then use `zlib weread import <file> --json` or
 `--send-to-weread` ([WeRead](weread.md)).
 
 ## Use non-interactive commands
@@ -77,6 +81,7 @@ Use these non-interactive forms:
 
 ```sh
 zlib search "the pragmatic programmer" --json --count 10
+zlib search --type article "10.1234/example" --json --count 10
 zlib favorites --json --page 1
 zlib history --json --page 1
 zlib recommended --json
@@ -88,6 +93,11 @@ zlib doctor --json
 Pass a query to `search --json`. Start searches with `--count 10` to limit the
 response size and use `--page 2` for more results. Recommendations and popular
 books do not have pagination flags.
+
+Use `--type article` for a paper's DOI, DOI link or keywords. The equivalent
+MCP call is `search_books` with `type` set to `article`. Both default to books.
+Keep the same type when paging. Articles appear in `books` with a separate
+`doi` field when available.
 
 Parse the complete JSON document. The search response has `books`, `page` and
 `total_pages`; each book's `id` is the full reference accepted by `download`.
@@ -101,6 +111,10 @@ Saved books use the same paginated shape as search. History uses `items` instead
 of `books`; recommendations and popular books return arrays. An empty page is
 still JSON (`"items": []` for history), so report any output that does not parse
 as a failure.
+
+When the user requests removal of a specific history entry, pass its `id` to
+`zlib history --delete "id:hash" --json` or `delete_download_history`.
+This removes the remote entry and leaves the downloaded file in place.
 
 Profile's `quota_known` indicates whether the quota fields are available. When it
 is false, a zero `daily_remaining` does not mean the account has exhausted its quota.
@@ -129,8 +143,8 @@ zlib download "id:hash" --dir ./books --json
 `download --json` prints one document, `{"id","name","path","size"}`, with the
 absolute `path` of the saved file; add `--send-to-kindle` and it gains a
 `kindle` object (`sent`, `to` or `error`); `--send-to-weread` adds a `weread`
-object (`imported`, `book_id`, `already_existed` or `error`). When Z-Library's
-record has a valid ISBN, the download also writes it into the saved file's
+object (`imported`, `book_id`, `already_existed` or `error`). Articles keep their
+original metadata. When a book has a valid ISBN, the download writes it into the saved file's
 metadata and the document gains `isbn` (`scheme` is `isbn`, or `zlib-isbn` when
 the record's title did not agree with the file's; `value`). An EPUB also records
 the Z-Library book ID as the identifier `zlib-id` and the document gains

@@ -40,8 +40,10 @@ zlib weread login
 ```
 
 Scan the QR code with WeChat and confirm on your phone. If WeRead asks for a
-verification code, enter it where you started the login. Press `r` in the
-terminal interface to replace an expired or declined QR code.
+verification code, enter it where you started the login. If you mistype it,
+enter it again without rescanning. The QR code expires after five minutes,
+including the time spent entering the verification code. In the terminal
+interface, press `r` to replace an expired or declined QR code.
 
 If the terminal code is hard to scan, run `zlib weread login --qr-png` and
 open the temporary image at the printed path. Keep it private. zlib removes
@@ -74,6 +76,10 @@ the account, and refresh the saved nickname, with:
 zlib weread whoami
 zlib weread whoami --json   # {"vid":"<id>","name":"<nickname>"}
 ```
+
+The [MCP tool](mcp.md) `get_weread_profile` takes no arguments and returns
+`vid` and `name`. It leaves the saved nickname unchanged. Use
+`--disable-weread` to hide the tool and disable imports.
 
 The settings account page refreshes the nickname each time it opens. If no
 nickname appears, `zlib weread whoami --keys` prints only the field names of
