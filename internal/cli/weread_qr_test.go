@@ -170,8 +170,8 @@ func TestWeReadLoginCentersCodeWhenInstructionsDoNotFit(t *testing.T) {
 func TestWeReadVerificationCodeMasked(t *testing.T) {
 	m := newWeReadLoginModel(nil)
 	defer m.cancel()
-	reply := make(wereadCodeRequest, 1)
-	next, _ := m.Update(reply)
+	reply := make(chan string, 1)
+	next, _ := m.Update(wereadCodeRequest{"Enter code", reply})
 	for _, digit := range "123456" {
 		next, _ = next.Update(tea.KeyPressMsg{Code: digit, Text: string(digit)})
 	}

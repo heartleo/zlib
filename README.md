@@ -26,9 +26,9 @@ English | [简体中文](README.zh.md)
 
 ## Features
 
-🔍 **Search** — filter by year, language, and format; sort results\
-📚 **Browse** — favorites, recommendations, popular books, and download history\
-📥 **Download** — view book details, choose a download directory\
+🔍 **Search books and articles** — find books and papers; filter results by year, language, and format\
+📚 **Browse** — view favorites, recommendations, popular books, and download history\
+📥 **Download** — view book details and choose a download directory\
 🖥️ **Web UI** — search, browse, download, and send books to Kindle or WeRead from your [browser](docs/web.md)\
 🐳 **Docker** — run the web UI and OPDS catalog with [Docker Compose](docs/web.md#start-with-docker)\
 📡 **OPDS support** — search, browse, and download books on [OPDS-compatible e-readers](docs/opds.md)\
@@ -38,8 +38,8 @@ English | [简体中文](README.zh.md)
 🌏 **Send to WeRead** — import books into your [WeRead](docs/weread.md) shelf\
 🕒 **Profile** — check your daily download quota\
 🎨 **Themes** — change the color theme\
-🌐 **Network** — check which mirrors work, trust [your own mirror](docs/configuration.md#your-own-mirrors), or use a proxy\
-🤖 **AI Agent Integration** — integrate with Claude Code and Codex through [Agent plugins](#agent-setup)
+🌐 **Network** — test mirrors, trust [your own mirror](docs/configuration.md#your-own-mirrors), or use a proxy\
+🤖 **AI Agent Integration** — use zlib in Claude Code, Codex, and Grok via [Agent plugins](#agent-setup)
 
 ## Install
 
@@ -79,8 +79,8 @@ You need a Z-Library account. For the terminal, start by finding a reachable dom
 zlib doctor
 ```
 
-Log in with a domain from the results. Replace the example URL below with one
-from your results; enter your email and password in the prompt:
+Log in with one of the working domains (replace the example URL below) and enter
+your email and password in the prompt:
 
 ```sh
 zlib login --domain https://z-lib.gd
@@ -106,8 +106,8 @@ Search, browse, download, and send books to Kindle or WeRead from your browser.
   <img src="web/screenshots/discover-en-light.jpg" width="100%" alt="Discover in the zlib web UI, with a search box and a shelf of popular books">
 </picture>
 
-- **Download directly or keep a copy**: save books straight to your phone or computer, or keep a copy on the server to re-download or send again without spending extra quota.
-- **Search & organize**: browse discovery shelves, filter by format, language, and year, and compare favorites against download history to spot books you have not downloaded yet.
+- **Download directly or keep a copy**: save books straight to your device, or store a copy on the server to re-download or send again without spending extra quota.
+- **Search & organize**: browse discovery shelves, filter by format, language, and year, and compare favorites with download history to find books not yet downloaded.
 - **Send to your readers**: deliver books to Kindle, import into WeRead by QR code, or enable a password-protected OPDS 1.2 catalog from one settings page.
 - **Themes, diagnostics & shortcuts**: switch light and dark palettes, test mirrors live, and open the command palette with `Ctrl+K` or `Cmd+K`.
 
@@ -122,9 +122,9 @@ Use `zlib serve --port 18767` to choose a port or `zlib serve --port 0` to pick 
 
 ### First sign-in
 
-1. Open the URL printed at startup (default [127.0.0.1:18766](http://127.0.0.1:18766/)) and paste the one-time setup token. Keep the logs private.
-2. Set an admin password of at least 12 characters and connect Z-Library if prompted. The binary shares your saved CLI login by default.
-3. Search by title, author, or ISBN, then download to your device, save a copy on the server, or send to Kindle or WeRead.
+1. Open the URL printed at startup (default [127.0.0.1:18766](http://127.0.0.1:18766/)) and paste the one-time setup token from the logs. Keep the logs private.
+2. Set an admin password (12+ characters) and connect Z-Library if prompted. The binary shares your saved CLI login by default.
+3. Search by title, author, or ISBN, then download, save to the server, or send to Kindle or WeRead.
 
 The server accepts local connections only by default. Put it behind
 [HTTPS](docs/web.md#remote-access) for remote access. See the
@@ -146,7 +146,7 @@ docker compose logs zlib
 Open [127.0.0.1:18765](http://127.0.0.1:18765/), paste the one-time setup
 token from the logs, and continue from step 2 of [First sign-in](#first-sign-in).
 
-- **Custom settings**: pulls `ghcr.io/heartleo/zlib:latest` by default. Copy [.env.example](.env.example) to a private `.env` to change the port (`ZLIB_PORT`), pin a release (`ZLIB_IMAGE` without `v`), or set a proxy (`ZLIB_PROXY`) and Kindle SMTP, then run `docker compose up -d`.
+- **Custom settings**: uses `ghcr.io/heartleo/zlib:latest` by default. Copy [.env.example](.env.example) to a private `.env` to set `ZLIB_PORT`, pin `ZLIB_IMAGE` (without `v`), or configure `ZLIB_PROXY` and Kindle SMTP, then run `docker compose up -d`.
 - **Backups**: stop the container and back up the `data` and `downloads` volumes before upgrading. Avoid `docker compose down -v`, which deletes both volumes.
 
 See the [Docker guide](docs/web.md#start-with-docker) for
@@ -170,11 +170,10 @@ these cover a first session:
 | `Esc`          | Go back                                                                      |
 | `/quit`        | Exit                                                                         |
 
-On a terminal with Kitty graphics or Sixel support, at least 100 columns by 20
-rows, the selected book's card shows its cover; other terminals show text only
-([Book covers](docs/covers.md)). `/meta` opens a file picker, then looks the
-chosen e-book up online and lets you review each field before writing it. It
-needs no login ([E-book metadata](docs/metadata.md)).
+Terminals with Kitty graphics or Sixel support (at least 100×20) show covers on
+the selected book card; others show text only ([Book covers](docs/covers.md)).
+`/meta` opens a file picker, looks up the e-book online, and lets you review
+each field before writing; no login required ([E-book metadata](docs/metadata.md)).
 
 Settings live under `/config` (network, downloads, search formats, metadata, Kindle, WeRead). See
 [Terminal interface](docs/tui.md) for every screen and key.
@@ -184,9 +183,13 @@ Settings live under `/config` (network, downloads, search formats, metadata, Kin
 Run `zlib search` to open the search form. Pass a query for table output
 or add `--json` to a query for scripts.
 
+Search defaults to books. For articles, use `--type article` with keywords,
+a DOI, or a DOI link. In the terminal, open `/search` and select **Articles**.
+
 ```sh
 zlib search "dune" --ext epub
 zlib search "dune" --ext epub --json --count 10
+zlib search --type article "10.1021/jp952903y"
 ```
 
 | Task                             | Command                        |
@@ -214,7 +217,7 @@ pagination, and download options.
 
 ## Agent setup
 
-Install the plugin, or register the MCP server (`zlib mcp`). The plugin brings
+Install the plugin, or register the MCP server (`zlib mcp`). The plugin includes
 the skills and the MCP server. If `zlib` is missing, the skills install it on
 first use; the MCP server needs it on `PATH`. Log in yourself with `zlib login`
 so your password stays out of chat.

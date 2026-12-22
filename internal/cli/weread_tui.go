@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	keys "charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
@@ -19,7 +20,10 @@ import (
 // — WeRead login page —
 
 type wereadQRMsg struct{ code *qr.Code }
-type wereadCodeRequest chan string
+type wereadCodeRequest struct {
+	prompt string
+	reply  chan string
+}
 type wereadLoggedInMsg struct{ creds weread.Credentials }
 
 // wereadLoginModel shows the WeChat QR code and waits for the user to
@@ -31,7 +35,7 @@ type wereadLoginModel struct {
 	spinner       spinner.Model
 	code          *qr.Code
 	scanned       bool
-	codeRequest   wereadCodeRequest
+	codeRequest   *wereadCodeRequest
 	otp           string
 	// retry holds the reason a fresh code is needed (expired or declined).
 	retry  string
@@ -91,12 +95,18 @@ func runWeReadLogin(ctx context.Context, c *weread.Client, ch chan<- tea.Msg) {
 				if !errors.Is(err, weread.ErrOTPRequired) {
 					break
 				}
-				request := make(wereadCodeRequest, 1)
+				request := wereadCodeRequest{verificationPrompt(err), make(chan string, 1)}
 				emit(request)
+				timer := time.NewTimer(time.Until(qrCode.ExpiresAt()))
 				select {
 				case <-ctx.Done():
+					timer.Stop()
 					return
-				case otp = <-request:
+				case <-timer.C:
+					emit(errMsg{weread.ErrQRExpired})
+					return
+				case otp = <-request.reply:
+					timer.Stop()
 				}
 			}
 			if err == nil {
@@ -126,7 +136,7 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.code = msg.code
 		return m, waitForMsg(m.ch)
 	case wereadCodeRequest:
-		m.codeRequest = msg
+		m.codeRequest = &msg
 		m.otp = ""
 		m.scanned = true
 		return m, waitForMsg(m.ch)
@@ -150,6 +160,7 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.finished() {
 			return m, nil
 		}
+		m.codeRequest, m.otp = nil, ""
 		switch {
 		case errors.Is(msg.err, weread.ErrQRExpired):
 			m.retry = "The QR code expired."
@@ -168,7 +179,7 @@ func (m wereadLoginModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			k := msg.String()
 			switch {
 			case k == "enter" && m.otp != "":
-				m.codeRequest <- m.otp
+				m.codeRequest.reply <- m.otp
 				m.codeRequest = nil
 				m.otp = ""
 			case k == "backspace" && len(m.otp) > 0:
@@ -235,7 +246,7 @@ func (m wereadLoginModel) View() tea.View {
 	switch {
 	case m.codeRequest != nil:
 		return tightScreenView(m.width, m.height, title, subtitle,
-			[]string{"  Enter the verification code shown on your phone.", "  " + strings.Repeat("*", len(m.otp))}, "", append([]keys.Binding{uiKey("enter", "confirm")}, bindings...)...)
+			[]string{"  " + m.codeRequest.prompt, "  " + strings.Repeat("*", len(m.otp))}, "", append([]keys.Binding{uiKey("enter", "confirm")}, bindings...)...)
 	case m.retry != "":
 		bindings = append([]keys.Binding{uiKey("r", "new code")}, bindings...)
 		return tightScreenView(m.width, m.height, title, subtitle,

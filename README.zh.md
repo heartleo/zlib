@@ -26,20 +26,20 @@ Z-Library 命令行工具，你和 AI Agent 都能用。
 
 ## 功能
 
-🔍 **搜索** — 按年份、语言和格式筛选，结果可排序\
-📚 **浏览** — 收藏、推荐、热门图书和下载历史\
+🔍 **搜索图书和论文** — 搜索书籍和论文，按年份、语言和格式筛选结果\
+📚 **浏览** — 查看收藏、推荐、热门图书和下载历史\
 📥 **下载** — 查看书籍详情，选择下载目录\
-🖥️ **Web UI** — 在[浏览器](docs/web.md)里搜索、浏览、下载图书，并直接发送到 Kindle 或微信读书\
+🖥️ **Web UI** — 在[浏览器](docs/web.md)中搜索、浏览、下载图书，并发送到 Kindle 或微信读书\
 🐳 **Docker** — 用 [Docker Compose](docs/web.md#start-with-docker) 部署 Web UI 和 OPDS 书库\
-📡 **OPDS 支持** — 在支持 [OPDS](docs/opds.md) 的电子书阅读器上搜索、浏览和下载图书\
-🖼️ **封面** — 在终端里显示图书[封面](docs/covers.md)\
+📡 **OPDS 支持** — 在支持 [OPDS](docs/opds.md) 的阅读器上搜索、浏览和下载图书\
+🖼️ **封面** — 在终端显示图书[封面](docs/covers.md)\
 🏷️ **元数据** — 查询和修改电子书[元数据](docs/metadata.md)\
-📖 **发送到 Kindle** — 把文件投递到你的 [Kindle 邮箱](docs/kindle.md)\
-🌏 **导入微信读书** — 把书导入你的[微信读书](docs/weread.md)书架\
+📖 **发送到 Kindle** — 将文件投递到你的 [Kindle 邮箱](docs/kindle.md)\
+🌏 **导入微信读书** — 将图书导入你的[微信读书](docs/weread.md)书架\
 🕒 **用量查看** — 查看每日下载配额\
 🎨 **主题** — 切换配色\
-🌐 **网络** — 检测可用镜像，可[添加自己信任的镜像](docs/configuration.md#your-own-mirrors)，也支持代理\
-🤖 **AI Agent 集成** — 通过 [Agent 插件](#agent-接入)集成 Claude Code 和 Codex
+🌐 **网络** — 检测可用镜像、信任[自建镜像](docs/configuration.md#your-own-mirrors)或配置代理\
+🤖 **AI Agent 集成** — 通过 [Agent 插件](#agent-接入)接入 Claude Code、Codex 和 Grok
 
 ## 安装
 
@@ -68,7 +68,7 @@ winget install --id heartleo.zlib --exact
 也可以从 [Releases](https://github.com/heartleo/zlib/releases/latest) 下载程序，
 放入 `PATH` 目录。Go 安装、源码编译和更新方式见[安装指南](docs/installation.md)。
 
-使用浏览器时，可[直接启动 Web UI](#web-ui)或[用 Docker 部署](#docker)。
+需要浏览器界面时，可[启动 Web UI](#web-ui) 或[用 Docker 部署](#docker)。
 
 ## 快速开始
 
@@ -78,8 +78,7 @@ winget install --id heartleo.zlib --exact
 zlib doctor
 ```
 
-选择结果中的域名，将下方示例 URL 替换为检测结果中的地址。
-运行后在表单中输入邮箱和密码：
+选择一个可用域名（将下方示例 URL 替换为实际结果），运行后按提示输入邮箱和密码：
 
 ```sh
 zlib login --domain https://z-lib.gd
@@ -104,10 +103,10 @@ zlib tui
   <img src="web/screenshots/discover-zh-light.jpg" width="100%" alt="zlib 网页端发现页，展示搜索框和热门图书书架">
 </picture>
 
-- **直接下载或留存备用**：直接下载到手机或电脑，也可以存一份在服务器上，后续重复下载或发送不再消耗额度。
-- **搜索与书库管理**：逛发现页书架，按格式、语言和年份筛选，还能对比收藏与下载历史，找出还没下载的书。
-- **一键发送到阅读器**：直接发送到 Kindle、微信扫码导入微信读书，或开启带独立密码的 OPDS 1.2 目录供阅读器连接。
-- **主题、诊断与快捷键**：切换亮暗配色，实时检测可用镜像，按 `Ctrl+K` 或 `Cmd+K` 打开命令面板快速操作。
+- **直接下载或留存服务器**：直接下载到手机或电脑，或留一份在服务器上，后续重复下载与发送不再消耗额度。
+- **搜索与书库管理**：浏览发现页书架，按格式、语言和年份筛选，对比收藏与下载历史找出尚未下载的图书。
+- **发送到阅读器**：投递到 Kindle、微信扫码导入微信读书，或开启带独立密码的 OPDS 1.2 目录。
+- **主题、诊断与快捷键**：切换亮暗配色，实时检测镜像，按 `Ctrl+K` 或 `Cmd+K` 打开命令面板。
 
 使用内置 Web UI 的[发行版](https://github.com/heartleo/zlib/releases)或[从源码构建](docs/web.md#build-and-test)后，运行以下命令启动服务：
 
@@ -119,9 +118,9 @@ zlib serve
 
 ### 首次登录
 
-1. 打开启动日志中的网址（默认 [127.0.0.1:18766](http://127.0.0.1:18766/)），粘贴日志里的一次性初始化令牌。请勿公开日志。
-2. 设置至少 12 个字符的管理密码，按提示连接 Z-Library。直接运行程序时，默认沿用命令行登录状态。
-3. 按书名、作者或 ISBN 搜索，可以直接下载到设备、保存到服务器，或发送到 Kindle 和微信读书。
+1. 打开启动日志中的网址（默认 [127.0.0.1:18766](http://127.0.0.1:18766/)），粘贴日志里的一次性初始化令牌（请勿公开日志）。
+2. 设置至少 12 位管理密码，按提示连接 Z-Library（默认沿用命令行登录状态）。
+3. 按书名、作者或 ISBN 搜索，下载到设备、保存到服务器，或发送到 Kindle 与微信读书。
 
 服务默认仅监听本机回环地址，远程访问前请配置 [HTTPS](docs/web.md#remote-access)。快捷键、存储目录与阅读器配置见 [Web UI 指南](docs/web.md)。
 
@@ -138,8 +137,8 @@ docker compose logs zlib
 
 打开 [127.0.0.1:18765](http://127.0.0.1:18765/)，粘贴日志中的一次性初始化令牌，从[首次登录](#首次登录)第 2 步继续。
 
-- **自定义配置**：默认拉取 `ghcr.io/heartleo/zlib:latest`。把 [.env.example](.env.example) 复制为私有的 `.env`，就能改端口（`ZLIB_PORT`）、固定版本（`ZLIB_IMAGE`，版本号不含 `v`），或提前填好代理（`ZLIB_PROXY`）和 Kindle 发信配置；改完重新运行 `docker compose up -d`。
-- **升级与备份**：升级前先停止容器并备份 `data` 和 `downloads` 两个数据卷。不要运行 `docker compose down -v`，否则会删掉这两个卷。
+- **自定义配置**：默认拉取 `ghcr.io/heartleo/zlib:latest`。将 [.env.example](.env.example) 复制为私有的 `.env`，即可修改端口（`ZLIB_PORT`）、固定版本（`ZLIB_IMAGE`，不含 `v`），或配置代理（`ZLIB_PROXY`）和 Kindle 发信；修改后运行 `docker compose up -d` 生效。
+- **升级与备份**：升级前先停止容器并备份 `data` 和 `downloads` 数据卷。切勿运行 `docker compose down -v`，该命令会删除两个数据卷。
 
 [本地构建](docs/web.md#local-image)、[目录权限](docs/web.md#storage-and-permissions)、[升级与回滚](docs/web.md#back-up-upgrade-and-roll-back)和[镜像发布流程](docs/container-release.md)见 [Docker 指南](docs/web.md#start-with-docker)。
 
@@ -158,9 +157,9 @@ docker compose logs zlib
 | `Esc`          | 返回                                             |
 | `/quit`        | 退出                                             |
 
-终端支持 Kitty graphics 或 Sixel，且不小于 100 列 × 20 行时，选中图书的卡片会显示封面；
-其他终端只显示文字（见[封面显示](docs/covers.md)）。`/meta` 先打开文件选择器，
-再在线查询所选电子书，写入前逐个字段确认。不需要登录（见[电子书元数据](docs/metadata.md)）。
+终端支持 Kitty graphics 或 Sixel 且不小于 100 列 × 20 行时，选中图书的卡片会显示封面；
+其他终端仅显示文字（见[封面显示](docs/covers.md)）。`/meta` 会打开文件选择器，
+在线查询所选电子书并支持写入前逐项确认，无需登录即可使用（见[电子书元数据](docs/metadata.md)）。
 
 设置在 `/config` 下（网络、下载、搜索格式、元数据、Kindle、微信读书）。全部页面和按键见[终端界面说明](docs/tui.md)。
 
@@ -168,9 +167,12 @@ docker compose logs zlib
 
 运行 `zlib search` 打开搜索表单。带查询词时输出表格，加上 `--json` 则输出供脚本使用的 JSON。
 
+默认搜索图书。查论文时加上 `--type article`，输入关键词、DOI 或 DOI 链接。在终端界面中，打开 `/search` 并选择 **Articles**。
+
 ```sh
 zlib search "dune" --ext epub
 zlib search "dune" --ext epub --json --count 10
+zlib search --type article "10.1021/jp952903y"
 ```
 
 | 操作                            | 命令                           |
@@ -197,7 +199,7 @@ zlib download "id:hash"
 
 ## Agent 接入
 
-可安装 Agent 插件，或直接注册 MCP 服务（`zlib mcp`）。插件同时带来 skills 和 MCP 服务。没有 `zlib` 时，skills 首次使用会自行安装；MCP 服务则要求 `zlib` 已在 `PATH` 中。登录请自己运行 `zlib login`，密码不要发到对话里。
+可安装 Agent 插件，或直接注册 MCP 服务（`zlib mcp`）。插件同时包含 skills 和 MCP 服务。未安装 `zlib` 时，skills 会在首次使用时自动安装；MCP 服务则要求 `zlib` 已在 `PATH` 中。请自行运行 `zlib login` 登录，避免在对话中输入密码。
 
 ### Claude Code
 
@@ -241,8 +243,7 @@ codex mcp add zlib -- zlib mcp
 grok mcp add zlib -- zlib mcp
 ```
 
-在 `mcp` 后加 `--read-only` 可禁用下载、删除历史、发送到 Kindle、导入微信读书和修改元数据。其他客户端、参数和工具列表见
-[MCP 服务](docs/mcp.md)。
+在 `mcp` 后加上 `--read-only` 可禁用下载、删除历史、发送到 Kindle、导入微信读书和修改元数据。其他客户端、参数和工具列表见 [MCP 服务](docs/mcp.md)。
 
 ## 文档
 
@@ -263,9 +264,9 @@ grok mcp add zlib -- zlib mcp
 | [OPDS 目录](docs/opds.md)           | 在阅读器应用中浏览和下载            |
 | [排障指南](docs/troubleshooting.md) | 登录和网络问题                      |
 
-遇到问题请在 [Issues](https://github.com/heartleo/zlib/issues) 附上
-`zlib version`、操作系统、所用命令和报错。请勿附带密码、Cookie 或会话文件。
-安全漏洞请按 [SECURITY.md](.github/SECURITY.md) 私下报告，不要公开提 issue。
+遇到问题请在 [Issues](https://github.com/heartleo/zlib/issues) 提交
+`zlib version`、操作系统、所用命令和报错信息，切勿附带密码、Cookie 或会话文件。
+安全漏洞请按 [SECURITY.md](.github/SECURITY.md) 私下报告。
 
 ## Star History
 

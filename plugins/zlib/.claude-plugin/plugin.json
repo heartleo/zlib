@@ -1,8 +1,8 @@
 {
   "name": "zlib",
   "displayName": "Z-Library",
-  "version": "0.3.0",
-  "description": "Search and download Z-Library books, browse saved books and recommendations, send books to Kindle, and look up and edit the metadata of local e-books with the zlib CLI.",
+  "version": "0.4.0",
+  "description": "Search and download Z-Library books and articles, find papers by DOI, browse saved books and recommendations, send files to Kindle or WeRead, and edit local e-book metadata.",
   "author": {
     "name": "heartleo"
   },
@@ -13,10 +13,13 @@
     "zlibrary",
     "z-library",
     "books",
+    "articles",
+    "doi",
     "ebook",
     "download",
     "search",
     "kindle",
+    "weread",
     "metadata",
     "cli"
   ]

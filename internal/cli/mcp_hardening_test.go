@@ -232,6 +232,7 @@ func TestMCPArgumentErrorsAreActionable(t *testing.T) {
 		{map[string]any{"query": "Dune", "from_year": 99}, `invalid argument "from_year": must be 0 (unset) or a year from 1000 to 9999`},
 		{map[string]any{"query": "Dune", "order": "bogus"}, `invalid argument "order": must be one of: popular, bestmatch`},
 		{map[string]any{"query": ""}, `invalid argument "query": must not be empty`},
+		{map[string]any{"query": "fixture", "type": "articles"}, `invalid argument "type": must be book or article`},
 		{map[string]any{"query": "Dune", "extra": 1}, "invalid arguments:"},
 	} {
 		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "search_books", Arguments: tc.args})

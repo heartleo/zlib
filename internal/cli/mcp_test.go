@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,6 +91,7 @@ func TestMCPListToolsAndSchemas(t *testing.T) {
 		"get_saved_books",
 		"get_download_history",
 		"get_profile",
+		"get_weread_profile",
 		"check_domains",
 		"download_book",
 		"delete_download_history",
@@ -147,8 +151,98 @@ func TestMCPListToolsAndSchemas(t *testing.T) {
 			t.Errorf("read-only server exposed write tool %q", tool.Name)
 		}
 	}
-	if len(roRes.Tools) != 10 {
-		t.Errorf("read-only tool count = %d, want 10", len(roRes.Tools))
+	if len(roRes.Tools) != 11 {
+		t.Errorf("read-only tool count = %d, want 11", len(roRes.Tools))
+	}
+}
+
+func TestMCPArticles(t *testing.T) {
+	t.Setenv(searchExtensionsEnv, "epub")
+	const doi = "10.1234/example+1"
+	const link = "https://doi.org/10.1234/example%2B1"
+	const article = `{"id":42,"hash":"abc","title":"Fixture","identifier":"10.1234/example+1","content_type":"article","extension":"epub","filesizeString":"1 MB"}`
+	file := epubBytes(t, "Fixture", "<p>sample</p>")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/eapi/book/search":
+			switch q := r.FormValue("message"); q {
+			case link:
+				if r.Form.Has("content_type") {
+					t.Error("book search sent content_type")
+				}
+				fmt.Fprint(w, `{"success":1,"books":[]}`)
+				return
+			case doi:
+				if r.Form.Has("extensions[]") {
+					t.Error("article search inherited book formats")
+				}
+			case "topic":
+				if r.FormValue("extensions[]") != "pdf" || r.FormValue("yearFrom") != "2020" {
+					t.Error("article search lost filters")
+				}
+			default:
+				t.Errorf("unexpected query %q", q)
+			}
+			if r.FormValue("content_type") != "article" {
+				t.Error("missing article catalog")
+			}
+			fmt.Fprintf(w, `{"success":1,"books":[%s]}`, article)
+		case "/eapi/book/42/abc":
+			fmt.Fprintf(w, `{"success":1,"book":%s}`, article)
+		case "/eapi/user/book/downloaded":
+			fmt.Fprintf(w, `{"success":1,"books":[%s]}`, article)
+		case "/eapi/book/42/abc/file":
+			fmt.Fprintf(w, `{"success":1,"file":{"downloadLink":"http://%s/file"}}`, r.Host)
+		case "/file":
+			w.Header().Set("Content-Disposition", `attachment; filename="article.epub"`)
+			w.Write(file)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	useMCPFixtureClient(t, srv.URL)
+	session := connectMCPTestSession(t, mcpServerOptions{}, nil)
+	call := func(name string, args map[string]any, out any) {
+		t.Helper()
+		res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %v %+v", name, err, res)
+		}
+		decodeToolJSON(t, res, out)
+	}
+	for _, args := range []map[string]any{{"query": link}, {"query": link, "type": "book"}} {
+		var page zlib.SearchResult
+		call("search_books", args, &page)
+		if len(page.Books) != 0 {
+			t.Fatal("book search switched catalogs")
+		}
+	}
+	for _, args := range []map[string]any{
+		{"type": "article", "query": link},
+		{"type": "article", "query": doi},
+		{"type": "article", "query": "topic", "extensions": []string{".PDF"}, "from_year": 2020},
+	} {
+		var page zlib.SearchResult
+		call("search_books", args, &page)
+		if len(page.Books) != 1 || page.Books[0].ID != "42:abc" || page.Books[0].DOI != doi || page.Books[0].ContentType != zlib.ContentArticle {
+			t.Fatalf("article results: %+v", page)
+		}
+	}
+	var detail zlib.Book
+	call("get_book", map[string]any{"id": "42:abc"}, &detail)
+	if detail.DOI != doi || detail.ContentType != zlib.ContentArticle || detail.ISBN != "" {
+		t.Fatalf("article details: %+v", detail)
+	}
+	var history zlib.DownloadHistoryResult
+	call("get_download_history", map[string]any{}, &history)
+	if len(history.Items) != 1 || history.Items[0].ID != "42:abc" || history.Items[0].DOI != doi || history.Items[0].ContentType != zlib.ContentArticle {
+		t.Fatalf("article history: %+v", history)
+	}
+	var dl downloadResult
+	call("download_book", map[string]any{"id": "42:abc", "dir": t.TempDir()}, &dl)
+	if got, err := os.ReadFile(dl.Path); err != nil || !bytes.Equal(got, file) {
+		t.Fatalf("article file changed: %v", err)
 	}
 }
 

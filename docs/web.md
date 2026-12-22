@@ -382,9 +382,14 @@ send a saved copy.
   send means the mail server accepted the message. See [Kindle delivery](kindle.md).
 - **Settings → WeRead**. Select **Get login QR code**, scan with WeChat,
   confirm on the phone, then select **Finish authorization** in the browser.
-  Request a new code if it expires. The WeRead proxy and login are separate
+  If asked, enter the verification code on your phone and select **Finish
+  authorization** again. Request a new QR code if it expires or you decline
+  the login. The WeRead proxy and login are separate
   from Z-Library. The [WeRead guide](weread.md) lists formats and import
   limits. A WeRead metadata API key only enables metadata lookups.
+
+If WeRead doesn't confirm an import, check your shelf before retrying.
+Another attempt may count toward your import limit.
 
 ### Read Kindle settings from the environment
 

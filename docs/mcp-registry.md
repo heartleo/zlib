@@ -14,7 +14,7 @@ hosts. This page says how zlib is set up for it, and the steps to submit it.
 | Area | Rule | zlib |
 | --- | --- | --- |
 | Name | Reverse-DNS, one slash, `^[a-zA-Z0-9.-]+/[a-zA-Z0-9._-]+$`, up to 200 characters. With GitHub authentication it must start with `io.github.<owner>/` | `io.github.heartleo/zlib` |
-| Description | 1 to 100 characters | `Search and download Z-Library books, fix e-book metadata, and send books to Kindle or WeRead.` (93) |
+| Description | 1 to 100 characters | Same as the MCP handshake and [bundle manifest](../packaging/mcpb/manifest.json) |
 | Version | One specific version, unique per publication and immutable; semantic versioning recommended; ranges (`^1.2.3`, `1.x`) refused | The release tag without its `v`: `0.0.15` |
 | Package | `npm`, `pypi`, `nuget`, `cargo`, `oci` or `mcpb`. The registry stores no artifacts | `mcpb`, hosted on the GitHub release |
 | Ownership | npm `mcpName`, PyPI and NuGet `mcp-name:` in the README, OCI image label; nothing for `mcpb` beyond the name and the URL | The GitHub OIDC login proves `io.github.heartleo` |
@@ -137,7 +137,7 @@ bundles, with new names, URLs and hashes.
   manifest nor `${user_config.*}`. A bundle unpacked by hand and registered with
   its command (`server/zlib mcp`) and the two `ZLIB_MCP_*` environment variables
   works in both: Codex called `read_metadata` through it and Grok's `mcp doctor`
-  found all 15 tools and called it too. Their users run `zlib mcp` from the CLI
+  listed the tools and called it too. Their users run `zlib mcp` from the CLI
   as before ([MCP server](mcp.md)).
 - A bundle holds the `zlib` executable, so a user who installs it still needs the
   CLI on their `PATH` to run `zlib login` (the session is shared). The server

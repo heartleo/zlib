@@ -212,8 +212,8 @@ func searchOptsFromFlags(cmd *cobra.Command) (*zlib.SearchOptions, error) {
 		return nil, err
 	}
 	catalog := zlib.ContentType(rawType)
-	if catalog != zlib.ContentBook && catalog != zlib.ContentArticle {
-		return nil, fmt.Errorf("invalid search type %q: use book or article", catalog)
+	if catalog == "" {
+		return nil, fmt.Errorf("search type cannot be empty: use book or article")
 	}
 	exts, _ := cmd.Flags().GetStringArray("ext")
 	formats, _ := cmd.Flags().GetStringArray("format")
@@ -234,24 +234,15 @@ func searchOptsFromFlags(cmd *cobra.Command) (*zlib.SearchOptions, error) {
 	langs, _ := cmd.Flags().GetStringArray("language")
 	exact, _ := cmd.Flags().GetBool("exact")
 	orderRaw, _ := cmd.Flags().GetString("order")
-	opts, err := searchOptions(searchFilterValues{
-		Extensions: exts,
-		Languages:  langs,
-		FromYear:   from,
-		ToYear:     to,
-		Exact:      exact,
-		Order:      orderRaw,
+	return searchOptions(searchFilterValues{
+		ContentType: catalog,
+		Extensions:  exts,
+		Languages:   langs,
+		FromYear:    from,
+		ToYear:      to,
+		Exact:       exact,
+		Order:       orderRaw,
 	})
-	if err != nil {
-		return nil, err
-	}
-	if catalog == zlib.ContentArticle {
-		if opts == nil {
-			opts = &zlib.SearchOptions{}
-		}
-		opts.ContentType = catalog
-	}
-	return opts, nil
 }
 
 func init() {

@@ -8,12 +8,13 @@ import (
 )
 
 type searchFilterValues struct {
-	Extensions []string
-	Languages  []string
-	FromYear   int
-	ToYear     int
-	Exact      bool
-	Order      string
+	ContentType zlib.ContentType
+	Extensions  []string
+	Languages   []string
+	FromYear    int
+	ToYear      int
+	Exact       bool
+	Order       string
 }
 
 func searchOptions(values searchFilterValues) (*zlib.SearchOptions, error) {
@@ -35,6 +36,13 @@ func searchOptions(values searchFilterValues) (*zlib.SearchOptions, error) {
 		}
 	}
 	opts := &zlib.SearchOptions{FromYear: from, ToYear: to, Exact: values.Exact, Order: order}
+	switch values.ContentType {
+	case "", zlib.ContentBook:
+	case zlib.ContentArticle:
+		opts.ContentType = zlib.ContentArticle
+	default:
+		return nil, fmt.Errorf("invalid search type %q: use book or article", values.ContentType)
+	}
 	seen := make(map[zlib.Extension]bool)
 	for _, raw := range values.Extensions {
 		ext := zlib.Extension(strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(raw), ".")))
@@ -49,7 +57,7 @@ func searchOptions(values searchFilterValues) (*zlib.SearchOptions, error) {
 			opts.Languages = append(opts.Languages, zlib.Language(language))
 		}
 	}
-	if len(opts.Extensions) == 0 && len(opts.Languages) == 0 && from == 0 && to == 0 && !values.Exact && order == "" {
+	if opts.ContentType == "" && len(opts.Extensions) == 0 && len(opts.Languages) == 0 && from == 0 && to == 0 && !values.Exact && order == "" {
 		return nil, nil
 	}
 	return opts, nil

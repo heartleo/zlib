@@ -19,7 +19,9 @@ test("WeRead resumes verification without replacing the QR code", async ({
   });
   await page.route("**/api/v1/weread/confirm", (route) => {
     const { otp } = route.request().postDataJSON();
-    return route.fulfill({ json: otp === "123456" ? true : { needsCode: true } });
+    return route.fulfill({
+      json: otp === "123456" ? true : { needsCode: true, incorrect: !!otp },
+    });
   });
   await page.goto(base + "/settings/weread");
   await page.getByRole("button", { name: "Get login QR code" }).click();
@@ -27,10 +29,40 @@ test("WeRead resumes verification without replacing the QR code", async ({
   await finish.click();
   const code = page.getByLabel("Verification code on your phone");
   await expect(code).toHaveAttribute("type", "password");
+  await expect(finish).toBeDisabled();
+  await code.fill("111111");
+  await finish.click();
+  await expect(page.getByText("Incorrect code. Try again.")).toBeVisible();
+  await expect(code).toHaveValue("");
   await code.fill("123456");
+  await expect(page.getByText("Incorrect code. Try again.")).toBeHidden();
   await finish.click();
   await expect(finish).toBeHidden();
   expect(starts).toBe(1);
+});
+
+test("WeRead clears expired and declined tickets", async ({
+  page,
+  signedIn: base,
+}) => {
+  await page.route("**/api/v1/weread/start", (route) =>
+    route.fulfill({ json: { url: "https://example.com/confirm" } }),
+  );
+  await page.goto(base + "/settings/weread");
+  for (const [status, error, message] of [
+    [410, "weread_expired", "The WeRead QR code expired"],
+    [409, "weread_declined", "You declined the login in WeChat"],
+  ] as const) {
+    await page.route("**/api/v1/weread/confirm", (route) =>
+      route.fulfill({ status, json: { error } }),
+    );
+    await page.getByRole("button", { name: "Get login QR code" }).click();
+    const finish = page.getByRole("button", { name: "Finish authorization" });
+    await finish.click();
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(finish).toBeHidden();
+    await expect(page.locator("svg title", { hasText: "WeRead authorization" })).toHaveCount(0);
+  }
 });
 
 test("library and settings deep links work on desktop and mobile", async ({
