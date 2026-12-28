@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>zlib: a Z-Library CLI for your terminal, e-readers, and AI agents</title>
-<meta name="description" content="Search, download, edit metadata, serve an OPDS catalog, and send books to Kindle or WeRead from the terminal. An open-source Z-Library CLI with an MCP server and plugins for Claude Code, Codex, and Grok.">
+<title>zlib: Z-Library for your terminal, browser, e-readers, and AI agents</title>
+<meta name="description" content="Search books and articles, edit metadata, run zlib serve or Docker, serve OPDS 1.2, and send to Kindle or WeRead — with MCP and plugins for Claude Code, Codex, and Grok.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="https://zlib.heartleo.dev/">
 <link rel="alternate" hreflang="en" href="https://zlib.heartleo.dev/">
@@ -12,15 +12,15 @@
 <link rel="alternate" hreflang="x-default" href="https://zlib.heartleo.dev/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://zlib.heartleo.dev/">
-<meta property="og:title" content="zlib: a Z-Library CLI for your terminal, e-readers, and AI agents">
-<meta property="og:description" content="Search, download, edit metadata, serve an OPDS catalog to e-readers, and send to Kindle or WeRead from the terminal, or connect it to Claude Code, Codex, and Grok.">
+<meta property="og:title" content="zlib: Z-Library for your terminal, browser, e-readers, and AI agents">
+<meta property="og:description" content="Search books and articles, edit metadata, run zlib serve or Docker, serve OPDS 1.2, and send to Kindle or WeRead — or connect Claude Code, Codex, and Grok.">
 <meta property="og:site_name" content="zlib">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="zh_CN">
 <meta property="og:image" content="https://zlib.heartleo.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="zlib, a CLI for Z-Library, showing its interactive search picker in a terminal.">
+<meta property="og:image:alt" content="zlib: Z-Library everywhere — showing the terminal search picker alongside its headline for Web UI, Docker, OPDS, Kindle, WeRead, and AI agents.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://zlib.heartleo.dev/og.png">
 <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
@@ -31,7 +31,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "zlib",
-  "description": "A command-line client for Z-Library. Search the catalogue, download books, look up and edit e-book metadata, serve an OPDS 1.2 catalog to e-readers, and send files to Kindle or WeRead, or drive the same binary from an AI coding agent via its MCP server or bundled Claude Code, Codex, and Grok plugins.",
+  "description": "A command-line and self-hosted web client for Z-Library. Search books and articles by keyword or DOI, download files, look up and edit e-book metadata, run the embedded Web UI or Docker image, serve an OPDS 1.2 catalog to e-readers, and send files to Kindle or WeRead, or drive the same binary from an AI coding agent via its MCP server or bundled Claude Code, Codex, and Grok plugins.",
   "url": "https://zlib.heartleo.dev/",
   "applicationCategory": "UtilitiesApplication",
   "applicationSubCategory": "Command Line Utility",
@@ -76,10 +76,10 @@
     <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#install" data-i18n="en">Install</a><a href="#install" data-i18n="zh">安装</a>
+      <a href="#web" data-i18n="en">Web UI</a><a href="#web" data-i18n="zh">Web UI</a>
       <a href="#commands" data-i18n="en">Commands</a><a href="#commands" data-i18n="zh">命令</a>
       <a href="#opds" data-i18n="en">OPDS</a><a href="#opds" data-i18n="zh">OPDS</a>
       <a href="#agents" data-i18n="en">Agents</a><a href="#agents" data-i18n="zh">Agent</a>
-      <a href="#access" data-i18n="en">Access</a><a href="#access" data-i18n="zh">连接</a>
       <a href="#themes" data-i18n="en">Themes</a><a href="#themes" data-i18n="zh">主题</a>
     </nav>
     <div class="nav-right">
@@ -111,8 +111,8 @@
         <span data-i18n="zh"><span class="nowrap">终端里的</span> <span class="nowrap">Z-Library。</span></span>
       </h1>
       <p class="lead rise d1">
-        <span data-i18n="en"><span class="ln">Search, download, fix metadata, serve OPDS.</span> <span class="ln">Send to Kindle and WeRead, or use AI agents.</span></span>
-        <span data-i18n="zh"><span class="ln">搜书、下载、整理元数据，或开启 OPDS 书库。</span><span class="ln">可直达 Kindle 与微信读书，也能接入 AI Agent。</span></span>
+        <span data-i18n="en"><span class="ln">Search books and articles, fix metadata, serve Web UI or OPDS.</span> <span class="ln">Send to Kindle and WeRead, or use AI agents.</span></span>
+        <span data-i18n="zh"><span class="ln">搜书查论文、整理元数据，启动网页端与 OPDS 书库。</span><span class="ln">可直达 Kindle 与微信读书，也能接入 AI Agent。</span></span>
       </p>
       <div class="cmdline rise d2">
         <span class="p" aria-hidden="true">$</span>
@@ -126,6 +126,7 @@
         <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>macOS</li>
         <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>Linux</li>
         <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>Windows</li>
+        <li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>Docker</li>
       </ul>
     </div>
 
@@ -164,6 +165,7 @@
       <div class="tabs" role="tablist" aria-label="Install method" data-r>
         <button type="button" role="tab" aria-selected="true" data-inst="brew">Homebrew</button>
         <button type="button" role="tab" aria-selected="false" data-inst="winget">winget</button>
+        <button type="button" role="tab" aria-selected="false" data-inst="docker">Docker</button>
         <button type="button" role="tab" aria-selected="false" data-inst="curl">curl</button>
         <button type="button" role="tab" aria-selected="false" data-inst="go">go install</button>
         <button type="button" role="tab" aria-selected="false" data-inst="src"><span data-i18n="en">Source</span><span data-i18n="zh">源码</span></button>
@@ -183,6 +185,16 @@
         </div>
         <p class="note"><span data-i18n="en">Windows.</span><span data-i18n="zh">Windows。</span></p>
       </div>
+      <div class="pane" data-r data-pane="docker">
+        <div class="code-head">
+          <h3>Docker Compose</h3>
+          <button class="copy" type="button" data-copy="curl -fsSLO https://raw.githubusercontent.com/heartleo/zlib/main/compose.yaml&#10;docker compose up -d --pull always&#10;docker compose logs zlib"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
+        </div>
+        <pre class="code"><span class="p">$</span> curl -fsSLO https://raw.githubusercontent.com/heartleo/zlib/main/compose.yaml
+<span class="p">$</span> docker compose up -d --pull always
+<span class="p">$</span> docker compose logs zlib</pre>
+        <p class="note"><span data-i18n="en">Pulls <code>ghcr.io/heartleo/zlib:latest</code> (<code>linux/amd64</code> and <code>arm64</code>) on <code>127.0.0.1:18765</code>.</span><span data-i18n="zh">拉取 <code>ghcr.io/heartleo/zlib:latest</code>（支持 <code>amd64</code> 与 <code>arm64</code>），监听 <code>127.0.0.1:18765</code>。</span></p>
+      </div>
       <div class="pane" data-r data-pane="curl">
         <div class="cmdline">
           <span class="p">$</span><code>curl -fsSL https://raw.githubusercontent.com/heartleo/zlib/main/install.sh | sh</code>
@@ -195,30 +207,126 @@
           <span class="p">$</span><code>go install github.com/heartleo/zlib/cmd/zlib@latest</code>
           <button class="copy" type="button" data-copy="go install github.com/heartleo/zlib/cmd/zlib@latest"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
         </div>
-        <p class="note"><span data-i18n="en">Any system with Go 1.26 or later.</span><span data-i18n="zh">任意系统，需要 Go 1.26 或更高版本。</span></p>
+        <p class="note"><span data-i18n="en">Any system with Go 1.26+ (CLI only; Web UI needs a release binary, Docker, or <code>make build</code>).</span><span data-i18n="zh">任意系统，需 Go 1.26+（仅含命令行；Web UI 需使用发行版、Docker 或 <code>make build</code>）。</span></p>
       </div>
       <div class="pane" data-r data-pane="src">
         <div class="code-head">
           <h3><span data-i18n="en">Build from source</span><span data-i18n="zh">从源码构建</span></h3>
-          <button class="copy" type="button" data-copy="git clone https://github.com/heartleo/zlib&#10;cd zlib&#10;go build -o zlib ./cmd/zlib"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
+          <button class="copy" type="button" data-copy="git clone https://github.com/heartleo/zlib&#10;cd zlib&#10;make build"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
         </div>
         <pre class="code"><span class="p">$</span> git clone https://github.com/heartleo/zlib
 <span class="p">$</span> cd zlib
-<span class="p">$</span> go build -o zlib ./cmd/zlib</pre>
-        <p class="note"><span data-i18n="en">Any system with Go 1.26 or later.</span><span data-i18n="zh">任意系统，需要 Go 1.26 或更高版本。</span></p>
+<span class="p">$</span> make build</pre>
+        <p class="note"><span data-i18n="en">Needs Go 1.26+ and Node.js 22.12+ (use <code>go build ./cmd/zlib</code> for CLI only).</span><span data-i18n="zh">需 Go 1.26+ 与 Node.js 22.12+（仅构建命令行可用 <code>go build ./cmd/zlib</code>）。</span></p>
       </div>
 
-      <ol class="next">
+      <ol class="next" data-next="cli">
         <li data-r><span data-i18n="en">Find a working domain: <code>zlib doctor</code></span><span data-i18n="zh">检测可用域名：<code>zlib doctor</code></span></li>
         <li data-r><span data-i18n="en">Sign in: <code>zlib login --domain &lt;domain&gt;</code></span><span data-i18n="zh">登录账号：<code>zlib login --domain &lt;domain&gt;</code></span></li>
-        <li data-r><span data-i18n="en">Launch the terminal UI: <code>zlib tui</code></span><span data-i18n="zh">打开终端界面：<code>zlib tui</code></span></li>
+        <li data-r><span data-i18n="en">Open <code>zlib tui</code> (or <code>zlib serve</code> from a release or <code>make build</code>)</span><span data-i18n="zh">打开 <code>zlib tui</code>，或运行发行版 / <code>make build</code> 的 <code>zlib serve</code></span></li>
+      </ol>
+      <ol class="next" data-next="docker" hidden>
+        <li data-r><span data-i18n="en">Read the <span class="nowrap">one-time</span> token in <code>docker compose logs zlib</code></span><span data-i18n="zh">在 <code>docker compose logs zlib</code> 中查看一次性令牌</span></li>
+        <li data-r><span data-i18n="en">Open <code>http://127.0.0.1:18765/</code> and set an admin password</span><span data-i18n="zh">打开 <code>127.0.0.1:18765</code>，设置管理密码</span></li>
+        <li data-r><span data-i18n="en">Connect your <span class="nowrap">Z-Library</span> account in the browser</span><span data-i18n="zh">在浏览器里连接你的 <span class="nowrap">Z-Library</span> 账号</span></li>
       </ol>
     </div>
   </div>
 </section>
 
+<!-- ── web: browser UI and Docker Compose ─────────────────── -->
+<section class="section band" id="web">
+  <div class="wrap" data-reveal>
+    <div class="head" data-r>
+      <h2>
+        <span data-i18n="en">Or open it in your browser.</span>
+        <span data-i18n="zh">也可以在浏览器里使用。</span>
+      </h2>
+      <p class="lead">
+        <span data-i18n="en"><span class="ln"><code>zlib serve</code> bundles the Web UI, API, and optional OPDS catalog.</span> Run a release binary or deploy with Docker Compose.</span>
+        <span data-i18n="zh"><span class="ln"><code>zlib serve</code> 内置 Web UI、API 与可选的 OPDS 书库。</span>运行发行版程序，或用 Docker Compose 部署。</span>
+      </p>
+      <p class="more">
+        <a href="/web/"><span data-i18n="en">Read the Web UI &amp; Docker guide</span><span data-i18n="zh">查看 Web UI 与 Docker 指南</span></a>
+      </p>
+    </div>
+
+    <div class="web-grid">
+      <figure class="win-wrap" data-r>
+        <div class="win web-win">
+          <div class="win-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span><span class="win-title" id="webWinTitle">127.0.0.1:18766</span></div>
+          <div class="win-body">
+            <span data-i18n="en">
+              <img class="web-shot" data-shot-theme="mocha" src="/screenshots/discover-en-dark.jpg" width="1800" height="911" loading="lazy" alt="Discover view in the zlib Web UI (dark theme) showing the search bar and popular books shelf.">
+              <img class="web-shot" data-shot-theme="latte" src="/screenshots/discover-en-light.jpg" width="1800" height="911" loading="lazy" alt="Discover view in the zlib Web UI (light theme) showing the search bar and popular books shelf.">
+            </span>
+            <span data-i18n="zh">
+              <img class="web-shot" data-shot-theme="mocha" src="/screenshots/discover-zh-dark.jpg" width="1800" height="911" loading="lazy" alt="zlib 网页端发现页（深色主题），展示搜索框和热门图书书架。">
+              <img class="web-shot" data-shot-theme="latte" src="/screenshots/discover-zh-light.jpg" width="1800" height="911" loading="lazy" alt="zlib 网页端发现页（浅色主题），展示搜索框和热门图书书架。">
+            </span>
+          </div>
+        </div>
+        <figcaption class="win-caption">
+          <span data-i18n="en">Follows your site theme and language.</span>
+          <span data-i18n="zh">随当前页面主题与语言自动切换。</span>
+        </figcaption>
+      </figure>
+
+      <div class="web-panel" data-r>
+        <div class="tabs" role="tablist" aria-label="Web UI launch mode">
+          <button type="button" role="tab" aria-selected="true" data-web="binary"><span data-i18n="en">Binary</span><span data-i18n="zh">直接运行</span></button>
+          <button type="button" role="tab" aria-selected="false" data-web="docker">Docker</button>
+        </div>
+
+        <div class="pane on" data-web-pane="binary">
+          <div class="cmdline">
+            <span class="p" aria-hidden="true">$</span><code>zlib serve</code>
+            <button class="copy" type="button" data-copy="zlib serve"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
+          </div>
+          <p class="note">
+            <span data-i18n="en">Listens on <code>http://127.0.0.1:18766/</code> and shares your saved CLI login by default.</span>
+            <span data-i18n="zh">默认监听 <code>http://127.0.0.1:18766/</code>，并沿用本地 CLI 登录状态。</span>
+          </p>
+        </div>
+
+        <div class="pane" data-web-pane="docker">
+          <div class="code-head">
+            <h3>Docker Compose</h3>
+            <button class="copy" type="button" data-copy="curl -fsSLO https://raw.githubusercontent.com/heartleo/zlib/main/compose.yaml&#10;docker compose up -d --pull always&#10;docker compose logs zlib"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
+          </div>
+          <pre class="code"><span class="p">$</span> curl -fsSLO https://raw.githubusercontent.com/heartleo/zlib/main/compose.yaml
+<span class="p">$</span> docker compose up -d --pull always
+<span class="p">$</span> docker compose logs zlib</pre>
+          <p class="note">
+            <span data-i18n="en">Uses <code>ghcr.io/heartleo/zlib:latest</code> on <code>http://127.0.0.1:18765/</code>. Copy the <span class="nowrap">one-time</span> token from the logs.</span>
+            <span data-i18n="zh">使用 <code>ghcr.io/heartleo/zlib:latest</code>，打开 <code>http://127.0.0.1:18765/</code> 并从日志复制初始化令牌。</span>
+          </p>
+        </div>
+
+        <aside class="web-card">
+          <h3><span data-i18n="en">Built into one binary</span><span data-i18n="zh">单文件内置</span></h3>
+          <dl class="web-feats">
+            <div>
+              <dt><span data-i18n="en">Direct or saved copies</span><span data-i18n="zh">直下或留存副本</span></dt>
+              <dd><span data-i18n="en">Save to your device, or keep a copy on the server to resend without extra quota.</span><span data-i18n="zh">下载到设备，或留存服务器副本，重复下载与发送不再消耗额度。</span></dd>
+            </div>
+            <div>
+              <dt><span data-i18n="en">Kindle, WeRead &amp; OPDS</span><span data-i18n="zh">Kindle、微信读书与 OPDS</span></dt>
+              <dd><span data-i18n="en">Configure SMTP, WeChat QR login, and a <span class="nowrap">password-protected</span> <code>/opds/</code> catalog in one place.</span><span data-i18n="zh">在同一设置页管理邮件发信、微信扫码与带密码的 <code>/opds/</code> 目录。</span></dd>
+            </div>
+            <div>
+              <dt><span data-i18n="en">Dashboard &amp; diagnostics</span><span data-i18n="zh">仪表盘与网络诊断</span></dt>
+              <dd><span data-i18n="en">Compare favorites with history, test mirrors live, and press <code>Ctrl+K</code> for commands.</span><span data-i18n="zh">对比收藏与下载历史，实时检测镜像，按 <code>Ctrl+K</code> 打开命令面板。</span></dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ── tui: the app, and a recording of it ──────────────── -->
-<section class="section ruled" id="tui">
+<section class="section" id="tui">
   <div class="wrap tui-grid" data-reveal>
     <div data-r>
       <h2>
@@ -226,8 +334,8 @@
         <span data-i18n="zh">一个终端界面，涵盖所有核心功能。</span>
       </h2>
       <p class="lead">
-        <span data-i18n="en"><code>zlib tui</code> brings search, downloads, history, metadata, Kindle, WeRead, and settings into one terminal app.</span>
-        <span data-i18n="zh"><code>zlib tui</code> 将搜索、下载、历史、元数据、Kindle、微信读书与设置整合进同一个终端应用。</span>
+        <span data-i18n="en"><code>zlib tui</code> brings book and article search, downloads, metadata, Kindle, WeRead, and settings into one terminal app.</span>
+        <span data-i18n="zh"><code>zlib tui</code> 将图书与论文搜索、下载、元数据、Kindle、微信读书与设置整合进同一个终端应用。</span>
       </p>
       <ul class="keys">
         <li data-key="slash"><kbd>/</kbd><span data-i18n="en">Open commands</span><span data-i18n="zh">打开命令列表</span></li>
@@ -240,7 +348,7 @@
     <figure class="win-wrap" data-r>
       <div class="win tui-win" role="img" aria-label="zlib tui: the home screen, then the command dialog filtered to /search, then the search form">
         <div class="win-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span></div>
-        <div class="win-body" id="tuiOut" aria-hidden="true"><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"><span>                            </span><span class="mauve hb"><i class="blk"></i></span><span class="hb ramp" style="--mix:3%"><i class="blk"></i></span><span class="hb ramp" style="--mix:8%"><i class="blk"></i></span><span class="hb ramp" style="--mix:12%"><i class="blk"></i></span><span class="hb ramp" style="--mix:15%"><i class="blk"></i></span><span> </span><span class="hb ramp" style="--mix:24%"><i class="blk"></i></span><span>     </span><span class="hb ramp" style="--mix:50%"><i class="blk"></i></span><span class="hb ramp" style="--mix:55%"><i class="blk"></i></span><span class="hb ramp" style="--mix:59%"><i class="blk"></i></span><span class="hb ramp" style="--mix:64%"><i class="blk"></i></span><span class="hb ramp" style="--mix:68%"><i class="blk"></i></span><span> </span><span class="hb ramp" style="--mix:79%"><i class="blk"></i></span><span class="hb ramp" style="--mix:83%"><i class="blk"></i></span><span class="hb ramp" style="--mix:89%"><i class="blk"></i></span><span class="hb ramp" style="--mix:94%"><i class="blk"></i></span></div><div class="bx"><span>                               </span><span class="hb ramp" style="--mix:12%"><i class="blk"></i></span><span class="hb ramp" style="--mix:15%"><i class="blk"></i></span><span> </span><span class="hb ramp" style="--mix:24%"><i class="blk"></i></span><span>       </span><span class="hb ramp" style="--mix:59%"><i class="blk"></i></span><span>   </span><span class="hb ramp" style="--mix:79%"><i class="blk"></i></span><span>   </span><span class="ramp hb" style="--mix:100%"><i class="blk"></i></span></div><div class="bx"><span>                              </span><span class="hb ramp" style="--mix:8%"><i class="blk"></i></span><span class="hb ramp" style="--mix:12%"><i class="blk"></i></span><span>  </span><span class="hb ramp" style="--mix:24%"><i class="blk"></i></span><span>       </span><span class="hb ramp" style="--mix:59%"><i class="blk"></i></span><span>   </span><span class="hb ramp" style="--mix:79%"><i class="blk"></i></span><span class="hb ramp" style="--mix:83%"><i class="blk"></i></span><span class="hb ramp" style="--mix:89%"><i class="blk"></i></span><span class="hb ramp" style="--mix:94%"><i class="blk"></i></span></div><div class="bx"><span>                             </span><span class="hb ramp" style="--mix:3%"><i class="blk"></i></span><span class="hb ramp" style="--mix:8%"><i class="blk"></i></span><span>   </span><span class="hb ramp" style="--mix:24%"><i class="blk"></i></span><span>       </span><span class="hb ramp" style="--mix:59%"><i class="blk"></i></span><span>   </span><span class="hb ramp" style="--mix:79%"><i class="blk"></i></span><span>   </span><span class="ramp hb" style="--mix:100%"><i class="blk"></i></span></div><div class="bx"><span>                            </span><span class="mauve hb"><i class="blk"></i></span><span class="hb ramp" style="--mix:3%"><i class="blk"></i></span><span class="hb ramp" style="--mix:8%"><i class="blk"></i></span><span class="hb ramp" style="--mix:12%"><i class="blk"></i></span><span class="hb ramp" style="--mix:15%"><i class="blk"></i></span><span> </span><span class="hb ramp" style="--mix:24%"><i class="blk"></i></span><span class="hb ramp" style="--mix:27%"><i class="blk"></i></span><span class="hb ramp" style="--mix:32%"><i class="blk"></i></span><span class="hb ramp" style="--mix:36%"><i class="blk"></i></span><span class="hb ramp" style="--mix:41%"><i class="blk"></i></span><span> </span><span class="hb ramp" style="--mix:50%"><i class="blk"></i></span><span class="hb ramp" style="--mix:55%"><i class="blk"></i></span><span class="hb ramp" style="--mix:59%"><i class="blk"></i></span><span class="hb ramp" style="--mix:64%"><i class="blk"></i></span><span class="hb ramp" style="--mix:68%"><i class="blk"></i></span><span> </span><span class="hb ramp" style="--mix:79%"><i class="blk"></i></span><span class="hb ramp" style="--mix:83%"><i class="blk"></i></span><span class="hb ramp" style="--mix:89%"><i class="blk"></i></span><span class="hb ramp" style="--mix:94%"><i class="blk"></i></span></div><div class="bx"> </div><div class="bx"> </div><div class="bx"><span>     </span><span class="mauve hb">/search</span><span>         </span><span class="muted">Search books</span><span>         </span><span class="mauve hb">/favorites</span><span>      </span><span class="muted">Saved books</span></div><div class="bx"><span>     </span><span class="mauve hb">/recommended</span><span>    </span><span class="muted">Recommended</span><span>          </span><span class="mauve hb">/history</span><span>        </span><span class="muted">Download history</span></div><div class="bx"><span>     </span><span class="mauve hb">/config</span><span>         </span><span class="muted">Settings</span><span>             </span><span class="mauve hb">/kindle</span><span>         </span><span class="muted">Send to Kindle</span></div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"> </div><div class="bx"><span class="mauve">/</span><span> </span><span class="muted">commands</span><span class="tui-dim"> • </span><span class="mauve">ctrl+c</span><span> </span><span class="muted">quit</span></div></div>
+        <div class="win-body" id="tuiOut" aria-hidden="true"><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                            </span><span class="mauve hb"><i class="blk"></i></span><span class="mauve hb"><i class="blk"></i></span><span class="ramp hb" style="--mix:8%"><i class="blk"></i></span><span class="ramp hb" style="--mix:12%"><i class="blk"></i></span><span class="ramp hb" style="--mix:15%"><i class="blk"></i></span><span> </span><span class="ramp hb" style="--mix:24%"><i class="blk"></i></span><span>     </span><span class="ramp hb" style="--mix:50%"><i class="blk"></i></span><span class="ramp hb" style="--mix:55%"><i class="blk"></i></span><span class="ramp hb" style="--mix:60%"><i class="blk"></i></span><span class="ramp hb" style="--mix:64%"><i class="blk"></i></span><span class="ramp hb" style="--mix:69%"><i class="blk"></i></span><span> </span><span class="ramp hb" style="--mix:79%"><i class="blk"></i></span><span class="ramp hb" style="--mix:84%"><i class="blk"></i></span><span class="ramp hb" style="--mix:90%"><i class="blk"></i></span><span class="ramp hb" style="--mix:94%"><i class="blk"></i></span><span>                              </span></div><div class="bx"><span>                               </span><span class="ramp hb" style="--mix:12%"><i class="blk"></i></span><span class="ramp hb" style="--mix:15%"><i class="blk"></i></span><span> </span><span class="ramp hb" style="--mix:24%"><i class="blk"></i></span><span>       </span><span class="ramp hb" style="--mix:60%"><i class="blk"></i></span><span>   </span><span class="ramp hb" style="--mix:79%"><i class="blk"></i></span><span>   </span><span class="blue hb"><i class="blk"></i></span><span>                             </span></div><div class="bx"><span>                              </span><span class="ramp hb" style="--mix:8%"><i class="blk"></i></span><span class="ramp hb" style="--mix:12%"><i class="blk"></i></span><span>  </span><span class="ramp hb" style="--mix:24%"><i class="blk"></i></span><span>       </span><span class="ramp hb" style="--mix:60%"><i class="blk"></i></span><span>   </span><span class="ramp hb" style="--mix:79%"><i class="blk"></i></span><span class="ramp hb" style="--mix:84%"><i class="blk"></i></span><span class="ramp hb" style="--mix:90%"><i class="blk"></i></span><span class="ramp hb" style="--mix:94%"><i class="blk"></i></span><span>                              </span></div><div class="bx"><span>                             </span><span class="mauve hb"><i class="blk"></i></span><span class="ramp hb" style="--mix:8%"><i class="blk"></i></span><span>   </span><span class="ramp hb" style="--mix:24%"><i class="blk"></i></span><span>       </span><span class="ramp hb" style="--mix:60%"><i class="blk"></i></span><span>   </span><span class="ramp hb" style="--mix:79%"><i class="blk"></i></span><span>   </span><span class="blue hb"><i class="blk"></i></span><span>                             </span></div><div class="bx"><span>                            </span><span class="mauve hb"><i class="blk"></i></span><span class="mauve hb"><i class="blk"></i></span><span class="ramp hb" style="--mix:8%"><i class="blk"></i></span><span class="ramp hb" style="--mix:12%"><i class="blk"></i></span><span class="ramp hb" style="--mix:15%"><i class="blk"></i></span><span> </span><span class="ramp hb" style="--mix:24%"><i class="blk"></i></span><span class="ramp hb" style="--mix:28%"><i class="blk"></i></span><span class="ramp hb" style="--mix:32%"><i class="blk"></i></span><span class="ramp hb" style="--mix:37%"><i class="blk"></i></span><span class="ramp hb" style="--mix:41%"><i class="blk"></i></span><span> </span><span class="ramp hb" style="--mix:50%"><i class="blk"></i></span><span class="ramp hb" style="--mix:55%"><i class="blk"></i></span><span class="ramp hb" style="--mix:60%"><i class="blk"></i></span><span class="ramp hb" style="--mix:64%"><i class="blk"></i></span><span class="ramp hb" style="--mix:69%"><i class="blk"></i></span><span> </span><span class="ramp hb" style="--mix:79%"><i class="blk"></i></span><span class="ramp hb" style="--mix:84%"><i class="blk"></i></span><span class="ramp hb" style="--mix:90%"><i class="blk"></i></span><span class="ramp hb" style="--mix:94%"><i class="blk"></i></span><span>                              </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>     </span><span class="mauve hb">/search</span><span>         </span><span class="muted">Search books or …</span><span>    </span><span class="mauve hb">/favorites</span><span>      </span><span class="muted">Saved books</span><span>           </span></div><div class="bx"><span>     </span><span class="mauve hb">/recommended</span><span>    </span><span class="muted">Recommended</span><span>          </span><span class="mauve hb">/history</span><span>        </span><span class="muted">Download history</span><span>      </span></div><div class="bx"><span>     </span><span class="mauve hb">/config</span><span>         </span><span class="muted">Settings</span><span>             </span><span class="mauve hb">/kindle</span><span>         </span><span class="muted">Send to Kindle</span><span>        </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span>                                                                                </span></div><div class="bx"><span class="mauve">/</span><span> </span><span class="muted">commands</span><span> • </span><span class="mauve">ctrl+c</span><span> </span><span class="muted">quit</span><span>                                                        </span></div></div>
       </div>
       <figcaption class="tui-bar">
         <span class="win-caption">
@@ -280,6 +388,7 @@
         <button type="button" role="tab" aria-selected="false" data-cmd="history"><span class="k">history</span><span class="d"><span data-i18n="en"><span class="nowrap">Re-download</span> or delete</span><span data-i18n="zh">查看、重下或删除记录</span></span></button>
         <button type="button" role="tab" aria-selected="false" data-cmd="meta"><span class="k">meta</span><span class="d"><span data-i18n="en">Look up and edit metadata</span><span data-i18n="zh">查询与修改电子书元数据</span></span></button>
         <button type="button" role="tab" aria-selected="false" data-cmd="opds"><span class="k">opds</span><span class="d"><span data-i18n="en">Serve an OPDS 1.2 catalog</span><span data-i18n="zh">启动 OPDS 1.2 书库服务</span></span></button>
+        <button type="button" role="tab" aria-selected="false" data-cmd="serve"><span class="k">serve</span><span class="d"><span data-i18n="en">Start the web UI and API</span><span data-i18n="zh">启动 Web UI 与 API 服务</span></span></button>
         <button type="button" role="tab" aria-selected="false" data-cmd="kindle"><span class="k">kindle</span><span class="d"><span data-i18n="en">Send a file to Kindle</span><span data-i18n="zh">发送图书到 Kindle</span></span></button>
         <button type="button" role="tab" aria-selected="false" data-cmd="weread"><span class="k">weread</span><span class="d"><span data-i18n="en">Import a file into WeRead</span><span data-i18n="zh">导入图书到微信读书</span></span></button>
         <p class="cmd-group" aria-hidden="true"><span data-i18n="en">Set up</span><span data-i18n="zh">配置与维护</span></p>
@@ -304,8 +413,8 @@
       </div>
     </div>
     <p class="more" data-r>
-      <span data-i18n="en"><span class="ln"><a href="/send-to-kindle/">Set up Send to Kindle</a></span> · <span class="ln"><a href="/opds/">Set up OPDS catalog</a></span></span>
-      <span data-i18n="zh"><span class="ln"><a href="/send-to-kindle/">Kindle 发送指南</a></span> · <span class="ln"><a href="/opds/">OPDS 书库指南</a></span></span>
+      <span data-i18n="en"><span class="ln"><a href="/web/">Web UI &amp; Docker</a></span> · <span class="ln"><a href="/send-to-kindle/">Send to Kindle</a></span> · <span class="ln"><a href="/opds/">OPDS catalog</a></span></span>
+      <span data-i18n="zh"><span class="ln"><a href="/web/">Web UI 与 Docker</a></span> · <span class="ln"><a href="/send-to-kindle/">Kindle 发送指南</a></span> · <span class="ln"><a href="/opds/">OPDS 书库指南</a></span></span>
     </p>
   </div>
 </section>
@@ -323,7 +432,8 @@
         <span data-i18n="zh"><span class="ln"><code>zlib opds</code> 将你的账号变成 OPDS 1.2 书库。</span>无需离开阅读器，即可直接搜书、浏览与下载。</span>
       </p>
       <p class="more">
-        <a href="/opds/"><span data-i18n="en">Read the OPDS setup guide</span><span data-i18n="zh">查看 OPDS 配置指南</span></a>
+        <span data-i18n="en"><span class="ln"><a href="/opds/">OPDS setup guide</a></span> · <span class="ln">Also built into <a href="/web/"><code>zlib serve</code></a> at <code>/opds/</code></span></span>
+        <span data-i18n="zh"><span class="ln"><a href="/opds/">OPDS 配置指南</a></span> · <span class="ln"><a href="/web/"><code>zlib serve</code></a> 亦在 <code>/opds/</code> 内置此目录</span></span>
       </p>
     </div>
 
@@ -368,8 +478,8 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
         <dl class="opds-routes">
           <div><dt><code>/</code></dt><dd><span data-i18n="en">Root catalog &amp; OpenSearch link</span><span data-i18n="zh">根目录与 OpenSearch 描述</span></dd></div>
           <div><dt><code>/search?q=</code></dt><dd><span data-i18n="en">Keyword search via OpenSearch</span><span data-i18n="zh">OpenSearch 关键词搜书</span></dd></div>
-          <div><dt><code>/recommended</code></dt><dd><span data-i18n="en">Recommended picks</span><span data-i18n="zh">猜你喜欢书单</span></dd></div>
-          <div><dt><code>/popular</code></dt><dd><span data-i18n="en">Most popular books</span><span data-i18n="zh">热门图书榜</span></dd></div>
+          <div><dt><code>/recommended</code></dt><dd><span data-i18n="en">Recommended</span><span data-i18n="zh">猜你喜欢书单</span></dd></div>
+          <div><dt><code>/popular</code></dt><dd><span data-i18n="en">Most popular</span><span data-i18n="zh">热门图书榜</span></dd></div>
           <div><dt><code>/favorites</code></dt><dd><span data-i18n="en">Saved account favorites</span><span data-i18n="zh">账号收藏列表</span></dd></div>
           <div><dt><code>/history</code></dt><dd><span data-i18n="en">Download history &amp; direct files</span><span data-i18n="zh">下载历史与文件下载流</span></dd></div>
         </dl>
@@ -462,8 +572,8 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
       </div>
 
       <p class="note" data-r>
-        <span data-i18n="en"><span class="ln">Then ask for a book by name.</span> <span class="ln">Add <code>--read-only</code> to <code>zlib mcp</code> to hide downloads, delivery, history deletion, and metadata edits.</span></span>
-        <span data-i18n="zh"><span class="ln">安装后直接报出书名即可。</span><span class="ln">给 <code>zlib mcp</code> 加上 <code>--read-only</code>，会隐藏下载、投递、删除历史与修改元数据工具。</span></span>
+        <span data-i18n="en"><span class="ln">Then ask for a book by name or an article by DOI.</span> <span class="ln">Add <code>--read-only</code> to <code>zlib mcp</code> to hide downloads, delivery, history deletion, and metadata edits.</span></span>
+        <span data-i18n="zh"><span class="ln">安装后直接报出书名或论文 DOI 即可。</span><span class="ln">给 <code>zlib mcp</code> 加上 <code>--read-only</code>，会隐藏下载、投递、删除历史与修改元数据工具。</span></span>
       </p>
     </div>
   </div>
@@ -592,6 +702,7 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
         <ul>
           <li><a href="#install" data-i18n="en">Install</a><a href="#install" data-i18n="zh">安装</a></li>
           <li><a href="#commands" data-i18n="en">Commands</a><a href="#commands" data-i18n="zh">命令</a></li>
+          <li><a href="/web/" data-i18n="en">Web UI &amp; Docker</a><a href="/web/" data-i18n="zh">Web UI 与 Docker</a></li>
           <li><a href="/opds/" data-i18n="en">OPDS catalog</a><a href="/opds/" data-i18n="zh">OPDS 书库</a></li>
           <li><a href="/send-to-kindle/" data-i18n="en">Send to Kindle</a><a href="/send-to-kindle/" data-i18n="zh">发送到 Kindle</a></li>
         </ul>
@@ -727,6 +838,44 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
     const k = b.dataset.inst;
     $$("[data-inst]").forEach(x => x.setAttribute("aria-selected", String(x.dataset.inst === k)));
     $$("[data-pane]").forEach(p => p.classList.toggle("on", p.dataset.pane === k));
+    const isDocker = k === "docker";
+    const cliNext = $('[data-next="cli"]'), dockerNext = $('[data-next="docker"]');
+    if (cliNext) cliNext.hidden = isDocker;
+    if (dockerNext) dockerNext.hidden = !isDocker;
+  }));
+
+  /* ── Web UI tabs & idle screenshot prefetch ──────────── */
+  const webSection = $("#web");
+  if (webSection) {
+    let prefetched = false;
+    const prefetchShots = () => {
+      if (prefetched) return;
+      prefetched = true;
+      $$(".web-shot", webSection).forEach(img => {
+        if (img.loading === "lazy") img.loading = "eager";
+        const src = img.getAttribute("src");
+        if (!src) return;
+        const pre = new Image();
+        pre.src = src;
+        if (pre.decode) pre.decode().catch(() => {});
+      });
+    };
+    const webIO = new IntersectionObserver(es => {
+      if (es.some(e => e.isIntersecting)) {
+        prefetchShots();
+        webIO.disconnect();
+      }
+    }, { rootMargin: "400px 0px" });
+    webIO.observe(webSection);
+    if ("requestIdleCallback" in window) requestIdleCallback(prefetchShots, { timeout: 2500 });
+    else setTimeout(prefetchShots, 1200);
+  }
+  const webWinTitle = $("#webWinTitle");
+  $$("[data-web]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.web;
+    $$("[data-web]").forEach(x => x.setAttribute("aria-selected", String(x.dataset.web === k)));
+    $$("[data-web-pane]").forEach(p => p.classList.toggle("on", p.dataset.webPane === k));
+    if (webWinTitle) webWinTitle.textContent = k === "docker" ? "127.0.0.1:18765" : "127.0.0.1:18766";
   }));
 
   /* ── OPDS tabs ───────────────────────────────────────── */
@@ -1029,7 +1178,7 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
      views at 80 columns (catppuccin-mocha) on sample data: the login form,
      the doctor page, the profile page, the settings home and the
      recommended-books picker. Regenerate them when those views change. */
-  const SCREENS = {"config":"<div class=\"screen\" style=\"--cols:80\"><div class=\"bx\"><span class=\"mauve hb\">Settings</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">  NETWORK</span></div><div class=\"bx\"><span class=\"tui-surface hb\">&gt; Domain              https://z-lib.gd</span><span class=\"tui-surface\">                                          </span></div><div class=\"bx\"><span>  Proxy URL           System proxy environment</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">  DOWNLOADS</span></div><div class=\"bx\"><span>  Default directory   Current directory</span></div><div class=\"bx\"><span>  Download retries    3</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">  SEARCH</span></div><div class=\"bx\"><span>  Default formats     Any format</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">  KINDLE</span></div><div class=\"bx\"><span>  Kindle address      Add address</span></div><div class=\"bx\"><span>  From address        Add address</span></div><div class=\"bx\"><span>  SMTP host           smtp.gmail.com</span></div><div class=\"bx\"><span>  SMTP port           587</span></div><div class=\"bx\"><span>  SMTP security       starttls</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">  WEREAD</span></div><div class=\"bx\"><span>  WeRead account      Not logged in</span></div><div class=\"bx\"><span>  WeRead proxy        System proxy environment</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">  METADATA</span></div><div class=\"bx\"><span>  Lookup sources      By book language</span></div><div class=\"bx\"><span>  Lookup results      10</span></div><div class=\"bx\"><span>  File name format    title-author</span></div><div class=\"bx\"><span>  Google Books key    Not set (shared quota)</span></div><div class=\"bx\"><span>  WeRead API key      Not set</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">back</span><span class=\"tui-dim\"> \u2022 </span><span class=\"mauve\">enter</span><span> </span><span class=\"muted\">open</span><span class=\"tui-dim\"> \u2022 </span><span class=\"mauve\">\u2191/\u2193</span><span> </span><span class=\"muted\">select</span></div></div>","doctor":"<div class=\"screen\" style=\"--cols:54\"><div class=\"bx\"><span class=\"mauve hb\">Doctor</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span>  https://article.sk</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span class=\"tui-surface\"> </span><span class=\"mauve tui-surface hb\">https://z-lib.gd  · Current domain</span><span class=\"tui-surface\">                </span></div><div class=\"bx\"> </div><div class=\"bx\"><span>  https://z-lib.gl</span></div><div class=\"bx\"> </div><div class=\"bx\"><span>  https://zlib.bz</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\">↑/↓</span><span> </span><span class=\"muted\">select</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">r</span><span> </span><span class=\"muted\">check again</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">back</span></div></div>","login":"<div class=\"screen\" style=\"--cols:79\"><div class=\"bx\"><span class=\"mauve hb\">Log in</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span>Email</span></div><div class=\"bx\"><span>&gt; </span><span>you@example.com</span><span> </span><span>                                                             </span></div><div class=\"bx\"> </div><div class=\"bx\"><span>Password</span></div><div class=\"bx\"><span>&gt; </span><span>*************</span><span class=\"tui-cursor\"> </span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"tui-surface\">  </span><span class=\"tui-surface\">Log in</span><span class=\"tui-surface\">  </span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">cancel</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">tab</span><span> </span><span class=\"muted\">next</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">shift+tab</span><span> </span><span class=\"muted\">previous</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">enter</span><span> </span><span class=\"muted\">continue</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">ctrl+s</span><span> </span><span class=\"muted\">log in</span></div></div>","profile":"<div class=\"screen\" style=\"--cols:80\"><div class=\"bx\"><span class=\"mauve hb\">Profile</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"hb\">Reader</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">DAILY DOWNLOADS</span><span>                                                      </span><span class=\"hb\">6 / 10 used</span></div><div class=\"bx\"><span class=\"green-ramp\" style=\"--mix:100%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:99%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:98%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:96%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:95%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:94%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:92%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:91%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:90%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:88%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:87%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:86%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:84%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:83%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:82%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:81%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:79%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:78%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:77%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:75%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:74%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:73%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:71%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:70%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:69%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:67%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:66%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:65%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:63%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:62%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:61%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:60%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:58%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:57%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:56%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:55%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:54%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:52%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:51%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:50%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:49%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:47%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:46%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:45%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:43%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:42%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:41%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:40%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"tui-dim\"><span class=\"h\" style=\"width:32ch\"></span></span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">ACCOUNT</span><span> </span><span class=\"tui-dim\"><span class=\"h\" style=\"width:72ch\"></span></span></div><div class=\"bx\"><span class=\"muted\">Email</span><span>                                    </span><span class=\"muted\">Kindle email</span></div><div class=\"bx\"><span>you@example.com</span><span>                          </span><span>you@kindle.com</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"muted\">Plan</span></div><div class=\"bx\"><span>Standard</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">back</span></div></div>","recommended":"<div class=\"screen\" style=\"--cols:80\"><div class=\"bx\"><span class=\"mauve hb\">Recommended books</span></div><div class=\"bx\"><span class=\"muted\">Book 1 of 3</span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"tl\"></i><span class=\"h\" style=\"width:76ch\"></span><i class=\"tr\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"mauve hb\">Dune</span><span>                                                                       </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> Frank Herbert                                                              </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"muted\">EPUB · 2.8 MB</span><span>                                                              </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"muted\">Year: 1965</span><span>                                                                 </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"muted\">ID: 115066162:e9f13b</span><span>                                                       </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"bl\"></i><span class=\"h\" style=\"width:76ch\"></span><i class=\"br\"></i></span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"muted\">  #   Title              Author</span></div><div class=\"bx\"><span class=\"tui-surface hb\">&gt; 1   Dune               Frank Herbert                                          </span></div><div class=\"bx\"><span>  2   Dune Messiah       Frank Herbert</span></div><div class=\"bx\"><span>  3   Children of Dune   Frank Herbert</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"muted\">↑/↓ select · PgUp/PgDn scroll · i details · enter download · s Kindle · q quit</span></div></div>"};
+  const SCREENS = {"config":"<div class=\"screen\" style=\"--cols:80\"><div class=\"bx\"><span class=\"mauve hb\">Settings</span><span>                                                                        </span></div><div class=\"bx\"><span>                                                                                </span></div><div class=\"bx\"><span class=\"mauve hb\">  NETWORK</span><span>                                                                       </span></div><div class=\"bx\"><span class=\"tui-surface hb\">&gt; Domain              https://z-lib.gd</span><span class=\"tui-surface\">                                          </span></div><div class=\"bx\"><span>  Proxy URL           System proxy environment</span><span>                                  </span></div><div class=\"bx\"><span>                                                                                </span></div><div class=\"bx\"><span class=\"mauve hb\">  DOWNLOADS</span><span>                                                                     </span></div><div class=\"bx\"><span>  Default directory   Current directory</span><span>                                         </span></div><div class=\"bx\"><span>  Download retries    3</span><span>                                                         </span></div><div class=\"bx\"><span>                                                                                </span></div><div class=\"bx\"><span class=\"mauve hb\">  SEARCH</span><span>                                                                        </span></div><div class=\"bx\"><span>  Default formats     Any format</span><span>                                                </span></div><div class=\"bx\"><span>                                                                                </span></div><div class=\"bx\"><span class=\"mauve hb\">  KINDLE</span><span>                                                                        </span></div><div class=\"bx\"><span>  Kindle address      Add address</span><span>                                               </span></div><div class=\"bx\"><span>  From address        Add address</span><span>                                               </span></div><div class=\"bx\"><span>  SMTP host           smtp.gmail.com</span><span>                                            </span></div><div class=\"bx\"><span>  SMTP port           587</span><span>                                                       </span></div><div class=\"bx\"><span>  SMTP security       starttls</span><span>                                                  </span></div><div class=\"bx\"><span>  [ ] Check EPUB content before sending</span><span>                                         </span></div><div class=\"bx\"><span>                                                                                </span></div><div class=\"bx\"><span class=\"mauve hb\">  WEREAD</span><span>                                                                        </span></div><div class=\"bx\"><span>  WeRead account      Not logged in</span><span>                                             </span></div><div class=\"bx\"><span>  WeRead proxy        System proxy environment</span><span>                                  </span></div><div class=\"bx\"><span>                                                                                </span></div><div class=\"bx\"><span class=\"mauve hb\">  METADATA</span><span>                                                                      </span></div><div class=\"bx\"><span>  Lookup sources      By book language</span><span>                                          </span></div><div class=\"bx\"><span>  Lookup results      10</span><span>                                                        </span></div><div class=\"bx\"><span>  File name format    title-author</span><span>                                              </span></div><div class=\"bx\"><span>  Google Books key    Not set (shared quota)</span><span>                                    </span></div><div class=\"bx\"><span>  WeRead API key      Not set</span><span>                                                   </span></div><div class=\"bx\"><span>                                                                                </span></div><div class=\"bx\"><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">back</span><span> • </span><span class=\"mauve\">enter</span><span> </span><span class=\"muted\">open</span><span> • </span><span class=\"mauve\">↑/↓</span><span> </span><span class=\"muted\">select</span><span>                                              </span></div></div>","doctor":"<div class=\"screen\" style=\"--cols:54\"><div class=\"bx\"><span class=\"mauve hb\">Doctor</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span>  https://article.sk</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span class=\"tui-surface\"> </span><span class=\"mauve tui-surface hb\">https://z-lib.gd  · Current domain</span><span class=\"tui-surface\">                </span></div><div class=\"bx\"> </div><div class=\"bx\"><span>  https://z-lib.gl</span></div><div class=\"bx\"> </div><div class=\"bx\"><span>  https://zlib.bz</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\">↑/↓</span><span> </span><span class=\"muted\">select</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">r</span><span> </span><span class=\"muted\">check again</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">back</span></div></div>","login":"<div class=\"screen\" style=\"--cols:79\"><div class=\"bx\"><span class=\"mauve hb\">Log in</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span>Email</span></div><div class=\"bx\"><span>&gt; </span><span>you@example.com</span><span> </span><span>                                                             </span></div><div class=\"bx\"> </div><div class=\"bx\"><span>Password</span></div><div class=\"bx\"><span>&gt; </span><span>*************</span><span class=\"tui-cursor\"> </span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"tui-surface\">  </span><span class=\"tui-surface\">Log in</span><span class=\"tui-surface\">  </span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">cancel</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">tab</span><span> </span><span class=\"muted\">next</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">shift+tab</span><span> </span><span class=\"muted\">previous</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">enter</span><span> </span><span class=\"muted\">continue</span><span class=\"tui-dim\"> • </span><span class=\"mauve\">ctrl+s</span><span> </span><span class=\"muted\">log in</span></div></div>","profile":"<div class=\"screen\" style=\"--cols:80\"><div class=\"bx\"><span class=\"mauve hb\">Profile</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"hb\">Reader</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">DAILY DOWNLOADS</span><span>                                                      </span><span class=\"hb\">6 / 10 used</span></div><div class=\"bx\"><span class=\"green-ramp\" style=\"--mix:100%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:99%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:98%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:96%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:95%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:94%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:92%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:91%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:90%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:88%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:87%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:86%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:84%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:83%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:82%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:81%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:79%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:78%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:77%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:75%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:74%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:73%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:71%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:70%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:69%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:67%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:66%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:65%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:63%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:62%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:61%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:60%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:58%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:57%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:56%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:55%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:54%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:52%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:51%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:50%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:49%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:47%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:46%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:45%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:43%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:42%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:41%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"green-ramp\" style=\"--mix:40%\"><span class=\"hh\" style=\"width:1ch\"></span></span><span class=\"tui-dim\"><span class=\"h\" style=\"width:32ch\"></span></span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve hb\">ACCOUNT</span><span> </span><span class=\"tui-dim\"><span class=\"h\" style=\"width:72ch\"></span></span></div><div class=\"bx\"><span class=\"muted\">Email</span><span>                                    </span><span class=\"muted\">Kindle email</span></div><div class=\"bx\"><span>you@example.com</span><span>                          </span><span>you@kindle.com</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"muted\">Plan</span></div><div class=\"bx\"><span>Standard</span></div><div class=\"bx\"> </div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"mauve\">esc</span><span> </span><span class=\"muted\">back</span></div></div>","recommended":"<div class=\"screen\" style=\"--cols:80\"><div class=\"bx\"><span class=\"mauve hb\">Recommended books</span></div><div class=\"bx\"><span class=\"muted\">Book 1 of 3</span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"tl\"></i><span class=\"h\" style=\"width:76ch\"></span><i class=\"tr\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"mauve hb\">Dune</span><span>                                                                       </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> Frank Herbert                                                              </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"muted\">EPUB · 2.8 MB</span><span>                                                              </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"muted\">Year: 1965</span><span>                                                                 </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span>                                                                            </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"v\"></i></span><span> </span><span class=\"muted\">ID: 115066162:e9f13b</span><span>                                                       </span><span class=\"mauve\"><i class=\"v\"></i></span></div><div class=\"bx\"><span class=\"mauve\"><i class=\"bl\"></i><span class=\"h\" style=\"width:76ch\"></span><i class=\"br\"></i></span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"muted\">  #   Title              Author</span></div><div class=\"bx\"><span class=\"tui-surface hb\">&gt; 1   Dune               Frank Herbert                                          </span></div><div class=\"bx\"><span>  2   Dune Messiah       Frank Herbert</span></div><div class=\"bx\"><span>  3   Children of Dune   Frank Herbert</span></div><div class=\"bx\"> </div><div class=\"bx\"><span class=\"muted\">↑/↓ select · PgUp/PgDn scroll · i details · enter download · s Kindle · q quit</span></div></div>"};
 
   // The latest published release, stamped by .github/workflows/pages.yml at
   // deploy time. A local preview shows the placeholder version instead.
@@ -1074,6 +1223,10 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
     opds: P("zlib opds") +
       '<div>OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></div>',
 
+    serve: P("zlib serve") +
+      L("muted", "One-time setup token: &lt;token&gt;") +
+      '<div>Web UI: <span class="title">http://127.0.0.1:18766/</span></div>',
+
     kindle: P("zlib kindle send ./dune.epub") +
       L("muted", "  Sending to Kindle...") +
       OK('Email sent to Kindle address: <span class="blue">you@kindle.com</span>') +
@@ -1112,9 +1265,10 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
     download: ["Add <code>--send-to-kindle</code> or <code>--send-to-weread</code> to deliver it when it lands.", "加上 <code>--send-to-kindle</code> 或 <code>--send-to-weread</code>，下载完成后直接投递。"],
     meta: ["Add <code>--fetch</code> to look up online catalogues, or <code>--rename</code> to tidy the file name. Needs no login.", "加上 <code>--fetch</code> 可在线查询书目元数据，加 <code>--rename</code> 自动规范文件名，无需登录。"],
     opds: ["Set <code>ZLIB_OPDS_PASSWORD</code> and <code>--addr 0.0.0.0:8080</code> to reach it from another device.", "用 <code>--addr 0.0.0.0:8080</code> 开放局域网访问时，需设置 <code>ZLIB_OPDS_PASSWORD</code>。"],
-    weread: ["First time? Run <code>zlib weread login</code> and scan the QR code with WeChat.", "首次使用请先运行 <code>zlib weread login</code>，用微信扫码登录。"],
+    serve: ["Use <code>--port 0</code> for a free port, or enable <code>/opds/</code> in Settings.", "可用 <code>--port 0</code> 自动选择空闲端口，或在设置中开启 <code>/opds/</code> 书库。"],
+    weread: ["Run <code>zlib weread login</code> (add <code>--qr-png</code> if hard to scan) or <code>zlib weread whoami</code>.", "先运行 <code>zlib weread login</code> 扫码登录（可选 <code>--qr-png</code>），用 <code>zlib weread whoami</code> 查看账号。"],
     history: ["Run it bare to browse: enter downloads, d deletes.", "不带参数运行可进入交互列表：回车下载，d 删除。"],
-    kindle: ["First time? Run <code>zlib kindle config</code>.", "首次使用请先运行 <code>zlib kindle config</code> 完成配置。"],
+    kindle: ["First time? Run <code>zlib kindle config</code>, and toggle the optional EPUB check there.", "首次使用请运行 <code>zlib kindle config</code>，并可开启发送前 EPUB 内容检查。"],
     theme: ["No name? Pick from a live preview.", "不带主题名时，可打开实时预览列表自由挑选。"],
     recommended: ["<code>zlib most-popular</code> and <code>zlib favorites</code> open the same list.", "<code>zlib most-popular</code> 与 <code>zlib favorites</code> 会打开同款交互列表。"],
     config: ["<code>zlib config network</code>, <code>download</code>, <code>search</code>, <code>metadata</code>, <code>kindle</code> or <code>weread</code> opens one page.", "<code>zlib config network</code>、<code>download</code>、<code>search</code>、<code>metadata</code>、<code>kindle</code> 或 <code>weread</code> 可直达对应设置页。"],

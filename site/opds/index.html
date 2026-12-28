@@ -20,7 +20,7 @@
 <meta property="og:image" content="https://zlib.heartleo.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="zlib, a CLI for Z-Library, showing its interactive search picker in a terminal.">
+<meta property="og:image:alt" content="zlib: Z-Library everywhere — showing the terminal search picker alongside its headline for Web UI, Docker, OPDS, Kindle, WeRead, and AI agents.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://zlib.heartleo.dev/og.png">
 <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
@@ -74,10 +74,10 @@
     <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
     <nav class="nav-links" aria-label="Sections">
       <a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a>
+      <a href="/#web" data-i18n="en">Web UI</a><a href="/#web" data-i18n="zh">Web UI</a>
       <a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a>
       <a href="/#opds" data-i18n="en">OPDS</a><a href="/#opds" data-i18n="zh">OPDS</a>
       <a href="/#agents" data-i18n="en">Agents</a><a href="/#agents" data-i18n="zh">Agent</a>
-      <a href="/#access" data-i18n="en">Access</a><a href="/#access" data-i18n="zh">连接</a>
       <a href="/#themes" data-i18n="en">Themes</a><a href="/#themes" data-i18n="zh">主题</a>
     </nav>
     <div class="nav-right">
@@ -311,6 +311,15 @@ HTTP Basic user: zlib</pre>
         </p>
       </details>
       <details data-r>
+        <summary><span data-i18n="en">Can I run OPDS alongside the browser UI?</span><span data-i18n="zh">可以和网页界面一起开启 OPDS 吗？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">Yes. Run <code>zlib serve</code> (or Docker Compose) and enable OPDS under Settings.</span>
+          <span class="ln">It serves the catalog at <code>/opds/</code> on the same port; see the <a href="/web/">Web UI &amp; Docker guide</a>.</span></span>
+          <span data-i18n="zh"><span class="ln">可以。运行 <code>zlib serve</code> 或 Docker Compose，然后在设置中开启 OPDS。</span>
+          <span class="ln">它会在同一端口的 <code>/opds/</code> 下提供书库，详见 <a href="/web/">Web UI 与 Docker 指南</a>。</span></span>
+        </p>
+      </details>
+      <details data-r>
         <summary><span data-i18n="en">Why did the catalog answer 503 instead of 401?</span><span data-i18n="zh">为什么登录过期时返回 503 而不是 401？</span></summary>
         <p>
           <span data-i18n="en"><span class="ln">A missing or expired <span class="nowrap">Z-Library</span> session returns <code>503</code> so your reader does not mistake it for a wrong catalog password.</span>
@@ -354,6 +363,7 @@ HTTP Basic user: zlib</pre>
         <ul>
           <li><a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a></li>
           <li><a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a></li>
+          <li><a href="/web/" data-i18n="en">Web UI &amp; Docker</a><a href="/web/" data-i18n="zh">Web UI 与 Docker</a></li>
           <li><a href="/send-to-kindle/" data-i18n="en">Send to Kindle</a><a href="/send-to-kindle/" data-i18n="zh">发送到 Kindle</a></li>
         </ul>
       </div>

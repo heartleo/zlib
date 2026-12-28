@@ -9,9 +9,9 @@
 //   forced break  text set to white-space: nowrap that wraps all the same
 //   overflow    the page scrolls sideways, or text runs past the viewport
 //
-// Every install tab, command row and agent tab is visited, since each shows
-// its own caption. Drawn terminal content (.win) is skipped: it is a fixed
-// grid that scrolls inside its window by design.
+// Every install, web, OPDS, command row and agent tab is visited, since each
+// shows its own caption. Drawn terminal content (.win) is skipped: it is a
+// fixed grid that scrolls inside its window by design.
 //
 // It needs a browser, which the module itself does not ship:
 //
@@ -29,7 +29,7 @@ import { join } from "node:path";
 const base = (process.argv[2] || "http://127.0.0.1:8000").replace(/\/$/, "");
 const widths = (process.argv[3] || "320,360,375,390,414,480,600,768,834,1024,1180,1280,1366,1440,1600,1920")
   .split(",").map(Number);
-const pages = ["/", "/send-to-kindle/", "/opds/"];
+const pages = ["/", "/web/", "/send-to-kindle/", "/opds/"];
 const langs = ["en", "zh"];
 
 if (!process.env.PUPPETEER_CORE || !process.env.CHROME) {
@@ -47,7 +47,7 @@ function scan() {
     for (let n = e; n; n = n.parentElement) if (getComputedStyle(n).display === "none") return false;
     return e.getClientRects().length > 0;
   };
-  const SEL = "main h1, main h2, main h3, main p, main li, main summary, main td, main th, main figcaption, footer a, footer h3";
+  const SEL = "main h1, main h2, main h3, main p, main li, main dt, main dd, main summary, main td, main th, main figcaption, footer a, footer h3";
   for (const e of document.querySelectorAll(SEL)) {
     if (!shown(e) || e.closest(".win, pre, .visually-hidden")) continue;
     if (e.querySelector("p, li, div, table, pre, ul, ol, h3")) continue;
@@ -161,7 +161,7 @@ for (const path of pages) {
       await page.addStyleTag({ content: ".js-reveal [data-r]{opacity:1!important;animation:none!important}" });
       await page.evaluate(() => { document.querySelectorAll("details").forEach((d) => { d.open = true; }); return document.fonts.ready; });
       const states = [null];
-      for (const attr of ["data-inst", "data-cmd", "data-opds", "data-agent"]) {
+      for (const attr of ["data-inst", "data-web", "data-cmd", "data-opds", "data-agent"]) {
         for (const v of await page.$$eval(`[${attr}]`, (bs, a) => bs.map((b) => b.getAttribute(a)), attr)) states.push(`[${attr}="${v}"]`);
       }
       for (const state of states) {

@@ -199,6 +199,17 @@
     })).observe(document.body, { childList: true, subtree: true });
   }
 
+  /* ── language link persistence ─────────────────────────
+     On generated /zh/ pages, EN is a link to the English URL. Save the target
+     language before navigation so the English page does not revert to the
+     stored "zh" preference on load. */
+  document.querySelectorAll(".seg a[hreflang]").forEach(a => {
+    a.addEventListener("click", () => {
+      const target = (a.getAttribute("hreflang") || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+      try { localStorage.setItem("zlib.lang", target); } catch {}
+    });
+  });
+
   /* ── cross-fade ──────────────────────────────────────────
      Theme and language changes repaint the whole page; a view transition
      turns that into one short cross-fade where the browser supports it. */

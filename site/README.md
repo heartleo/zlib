@@ -1,9 +1,9 @@
 # zlib.heartleo.dev
 
-The website for [zlib](https://github.com/heartleo/zlib): the landing page
-and the Send to Kindle guide. Plain HTML, CSS and JavaScript with no build
-step and no dependencies; the only external request is for the Google Fonts
-stylesheet.
+The website for [zlib](https://github.com/heartleo/zlib): the landing page,
+the Web UI and Docker Compose guide, the OPDS guide, and the Send to Kindle
+guide. Plain HTML, CSS and JavaScript with no build step and no dependencies;
+the only external request is for the Google Fonts stylesheet.
 
 Design decisions, UI and text layout rules, motion standards,
 implementation patterns, past issues and the checks to run are in
