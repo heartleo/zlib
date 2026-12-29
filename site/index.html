@@ -793,11 +793,27 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
     try { localStorage.setItem("zlib.theme", t); } catch {}
     syncControlsA11y();
   };
+  const webSection = $("#web");
+  let webNear = false;
+  const prefetchedLangs = new Set();
+  const prefetchShots = lang => {
+    if (!webSection || !lang || prefetchedLangs.has(lang)) return;
+    prefetchedLangs.add(lang);
+    $$(`[data-i18n="${lang}"] .web-shot`, webSection).forEach(img => {
+      if (img.loading === "lazy") img.loading = "eager";
+      const src = img.getAttribute("src");
+      if (!src) return;
+      const pre = new Image();
+      pre.src = src;
+      if (pre.decode) pre.decode().catch(() => {});
+    });
+  };
   const setLang = l => {
     root.dataset.lang = l;
     root.setAttribute("lang", l === "zh" ? "zh-Hans" : "en");
     try { localStorage.setItem("zlib.lang", l); } catch {}
     $$("[data-lang-set]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.langSet === l)));
+    if (webNear) prefetchShots(l);
     syncControlsA11y();
   };
 
@@ -844,31 +860,16 @@ OPDS catalog: <span class="title">http://127.0.0.1:8080/</span></pre>
     if (dockerNext) dockerNext.hidden = !isDocker;
   }));
 
-  /* ── Web UI tabs & idle screenshot prefetch ──────────── */
-  const webSection = $("#web");
-  if (webSection) {
-    let prefetched = false;
-    const prefetchShots = () => {
-      if (prefetched) return;
-      prefetched = true;
-      $$(".web-shot", webSection).forEach(img => {
-        if (img.loading === "lazy") img.loading = "eager";
-        const src = img.getAttribute("src");
-        if (!src) return;
-        const pre = new Image();
-        pre.src = src;
-        if (pre.decode) pre.decode().catch(() => {});
-      });
-    };
+  /* ── Web UI tabs & viewport-gated screenshot prefetch ── */
+  if (webSection && "IntersectionObserver" in window) {
     const webIO = new IntersectionObserver(es => {
       if (es.some(e => e.isIntersecting)) {
-        prefetchShots();
+        webNear = true;
+        prefetchShots(root.dataset.lang);
         webIO.disconnect();
       }
     }, { rootMargin: "400px 0px" });
     webIO.observe(webSection);
-    if ("requestIdleCallback" in window) requestIdleCallback(prefetchShots, { timeout: 2500 });
-    else setTimeout(prefetchShots, 1200);
   }
   const webWinTitle = $("#webWinTitle");
   $$("[data-web]").forEach(b => b.addEventListener("click", () => {
