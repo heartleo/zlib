@@ -2,8 +2,8 @@
  * paper: oklch(95.8% 0.007 264) · accent: oklch(55.5% 0.25 297) · display: Literata · body: Literata · hero: Stage · nav: edge-aligned bar, wordmark and six section links, language, theme and star at the far edge, a hairline once scrolled · footer: mast, the wordmark and one line over three link columns · signature: the zlib search picker, playable with the keyboard, with the TUI's detail card
  * axes: light/roman-serif/chromatic-violet · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V4 · weakest: P, a utility page argues little; it leads with the picker you can drive instead of describing it */
-/* Hallmark · waive 79 · the Kindle guide centres its head, line and command in the first screen · in Chinese the head sets on two lines instead of three, so the centred block keeps an even margin above and below rather than leaving a band under it */
-/* Hallmark · waive 77 · the Kindle guide closes inside its own 76ch column, the column every section above it uses · a setup guide reads as one column, so its last section keeps that measure instead of jumping to the page edge */
+/* Hallmark · waive 79 · each single-column guide (/web/, /opds/, /send-to-kindle/) centres its head, line and command in the first screen · in Chinese the head sets on two lines instead of three, so the centred block keeps an even margin above and below rather than leaving a band under it */
+/* Hallmark · waive 77 · each guide closes inside its own 76ch column, the column every section above it uses · a setup guide reads as one column, so its last section keeps that measure instead of jumping to the page edge */
 /* Hallmark · waive 47b · macOS Terminal windows around each transcript, the zlib search picker first, at the owner's request · zlib runs in a terminal, so its transcripts are shown in the window they appear in */
 /* Hallmark · dismissed 41 · .band is paper-2, light in Latte and dark in Mocha, and text inherits the paired ink of each theme */
 /* Hallmark · answered F4 · one filled button recipe (.btn.pri); the others are selected states of tabs and toggles */
@@ -430,6 +430,7 @@ pre.code { background-color: var(--t-bg); background-image:
 .pane .note { color: var(--color-muted); font-size: var(--text-sm); margin-top: var(--space-md); }
 .pane pre { margin: 0; }
 .next { list-style: none; counter-reset: next; display: grid; gap: var(--space-md); margin-top: var(--space-xl); padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); }
+.next[hidden] { display: none; }
 .next li { counter-increment: next; display: grid; grid-template-columns: var(--space-xl) 1fr; align-items: baseline; color: var(--color-ink-2); }
 .next li::before { content: counter(next) "."; color: var(--color-accent-text); font-weight: 600; }
 .next code { color: var(--color-ink); font-size: 0.88em; }
@@ -489,6 +490,31 @@ pre.code { background-color: var(--t-bg); background-image:
 #tuiToggle .tui-play-lbl { display: none; }
 #tuiToggle[aria-pressed="true"] .tui-pause-lbl { display: none; }
 #tuiToggle[aria-pressed="true"] .tui-play-lbl { display: inline-flex; align-items: center; gap: var(--space-xs); }
+
+/* ── web: browser UI showcase & Docker switcher ─────────── */
+.web-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap-columns); align-items: start; }
+.web-win .win-body { padding: 0; overflow: hidden; background-image: none; background-color: var(--t-base); }
+.web-shot { display: none; width: 100%; height: auto; }
+html[data-theme="mocha"] .web-shot[data-shot-theme="mocha"],
+html[data-theme="latte"] .web-shot[data-shot-theme="latte"] { display: block; }
+.web-win [data-i18n] { line-height: 0; }
+html[data-lang="en"] .web-win [data-i18n="en"],
+html[data-lang="zh"] .web-win [data-i18n="zh"] { display: block; }
+.web-panel { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; }
+.web-panel .tabs { margin-bottom: 0; }
+.web-card {
+  padding: var(--space-lg); border: 1px solid var(--color-rule); border-radius: var(--radius-card);
+  background: var(--color-card); min-width: 0;
+}
+.web-card h3 { font-family: var(--font-body); font-size: var(--text-lg); font-weight: 600; letter-spacing: 0; margin-bottom: var(--space-sm); }
+.web-feats { margin: 0; border-top: 1px solid var(--color-rule-soft); }
+.web-feats > div {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3xs);
+  padding-block: var(--space-xs); border-bottom: 1px solid var(--color-rule-soft);
+}
+.web-feats > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.web-feats dt { font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); }
+.web-feats dd { margin: 0; font-size: var(--text-sm); color: var(--color-muted); text-wrap: balance; }
 
 /* ── opds: 2-panel workbench bento ──────────────────────── */
 .opds-bento { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap-columns); align-items: stretch; }
@@ -725,7 +751,7 @@ footer[data-reveal] { --reveal-step: 120ms; --reveal-rise: 6px; }
   .nav-in { gap: var(--space-md); }
   .nav-links a { padding: var(--space-2xs) var(--space-xs); }
   .hero { min-height: 0; }
-  .hero-grid, .install-grid, .opds-bento, .tui-grid, .cmd-grid, .access, .themes-grid, .close { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid, .install-grid, .web-grid, .opds-bento, .tui-grid, .cmd-grid, .access, .themes-grid, .close { grid-template-columns: minmax(0, 1fr); }
   .hero-grid { gap: var(--space-xl); }
 }
 @media (max-width: 40rem) {

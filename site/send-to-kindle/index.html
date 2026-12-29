@@ -20,7 +20,7 @@
 <meta property="og:image" content="https://zlib.heartleo.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="zlib, a CLI for Z-Library, showing its interactive search picker in a terminal.">
+<meta property="og:image:alt" content="zlib: Z-Library everywhere — showing the terminal search picker alongside its headline for Web UI, Docker, OPDS, Kindle, WeRead, and AI agents.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://zlib.heartleo.dev/og.png">
 <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
@@ -74,10 +74,10 @@
     <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
     <nav class="nav-links" aria-label="Sections">
       <a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a>
+      <a href="/#web" data-i18n="en">Web UI</a><a href="/#web" data-i18n="zh">Web UI</a>
       <a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a>
       <a href="/#opds" data-i18n="en">OPDS</a><a href="/#opds" data-i18n="zh">OPDS</a>
       <a href="/#agents" data-i18n="en">Agents</a><a href="/#agents" data-i18n="zh">Agent</a>
-      <a href="/#access" data-i18n="en">Access</a><a href="/#access" data-i18n="zh">连接</a>
       <a href="/#themes" data-i18n="en">Themes</a><a href="/#themes" data-i18n="zh">主题</a>
     </nav>
     <div class="nav-right">
@@ -203,6 +203,13 @@
               <span data-i18n="zh">Gmail 上限 25&nbsp;MB</span>
             </td>
           </tr>
+          <tr>
+            <td><span data-i18n="en">EPUB content</span><span data-i18n="zh">EPUB 内容</span></td>
+            <td>
+              <span data-i18n="en">Optional <span class="nowrap">reading-order</span> and <span class="nowrap">UTF-8</span> check in <code>zlib config kindle</code></span>
+              <span data-i18n="zh">可在 <code>zlib config kindle</code> 中开启阅读顺序与 <span class="nowrap">UTF-8</span> 检查</span>
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -279,6 +286,15 @@
         </p>
       </details>
       <details data-r>
+        <summary><span data-i18n="en">Amazon rejects an EPUB or text looks garbled.</span><span data-i18n="zh">亚马逊拒收 EPUB 或正文出现乱码？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">Turn on <strong>Check EPUB content before sending</strong> in <code>zlib config kindle</code> (off by default).</span>
+          <span class="ln">It catches missing chapters and invalid UTF-8 before connecting to SMTP.</span></span>
+          <span data-i18n="zh"><span class="ln">在 <code>zlib config kindle</code> 中开启<strong>发送前检查 EPUB 内容</strong>（默认关闭）。</span>
+          <span class="ln">它会在连接 SMTP 前拦截缺失章节与无效 UTF-8 编码。</span></span>
+        </p>
+      </details>
+      <details data-r>
         <summary><span data-i18n="en">Where is my Kindle address?</span><span data-i18n="zh">在哪里找到 Kindle 地址？</span></summary>
         <p>
           <span data-i18n="en">It ends in <code>@kindle.com</code>, under Manage Your Content and
@@ -321,8 +337,8 @@
         <ul>
           <li><a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a></li>
           <li><a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a></li>
+          <li><a href="/web/" data-i18n="en">Web UI &amp; Docker</a><a href="/web/" data-i18n="zh">Web UI 与 Docker</a></li>
           <li><a href="/opds/" data-i18n="en">OPDS catalog</a><a href="/opds/" data-i18n="zh">OPDS 书库</a></li>
-          <li><a href="/#themes" data-i18n="en">Themes</a><a href="/#themes" data-i18n="zh">主题</a></li>
         </ul>
       </div>
       <div data-r>

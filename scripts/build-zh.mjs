@@ -1,5 +1,6 @@
 // Generates the Chinese pages under site/zh/ from the bilingual English ones:
 // site/index.html -> site/zh/index.html,
+// site/web/index.html -> site/zh/web/index.html,
 // site/send-to-kindle/index.html -> site/zh/send-to-kindle/index.html, and
 // site/opds/index.html -> site/zh/opds/index.html.
 //
@@ -22,7 +23,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://zlib.heartleo.dev";
 
 // Shared by all pages: the og:image is the same picture.
-const ZH_OG_IMAGE_ALT = "zlib，终端里的 Z-Library 客户端，图中是它的搜索界面。";
+const ZH_OG_IMAGE_ALT = "zlib：Z-Library，无处不在。图中展示了终端搜书界面，涵盖 Web UI、Docker、OPDS、Kindle、微信读书与 AI Agent。";
 
 // Chinese head copy. These mirror the zh strings already on each page rather
 // than introducing new wording.
@@ -31,12 +32,23 @@ const PAGES = [
     src: "site/index.html",
     out: "site/zh/index.html",
     path: "/",
-    title: "zlib：面向终端、阅读器与 AI Agent 的 Z-Library 客户端",
+    title: "zlib：面向终端、浏览器、阅读器与 AI Agent 的 Z-Library 客户端",
     description:
-      "搜书、下载、编辑元数据、开启 OPDS 1.2 书库服务，并发送到 Kindle 或微信读书。开源 Z-Library 命令行工具，自带 MCP 服务器与 Claude Code、Codex、Grok 插件。",
-    ogTitle: "zlib：面向终端、阅读器与 AI Agent 的 Z-Library 客户端",
+      "搜书查论文、编辑元数据、运行 zlib serve 或 Docker、开启 OPDS 1.2，并发送到 Kindle 或微信读书，内置 MCP 与 Claude Code、Codex、Grok 插件。",
+    ogTitle: "zlib：面向终端、浏览器、阅读器与 AI Agent 的 Z-Library 客户端",
     ogDescription:
-      "搜书、下载、编辑元数据、为阅读器开启 OPDS 书库，并直达 Kindle 与微信读书，也可接入 Claude Code、Codex 与 Grok。",
+      "搜书查论文、编辑元数据、运行 zlib serve 或 Docker、开启 OPDS 1.2，并直达 Kindle 与微信读书，也可接入 Claude Code、Codex 与 Grok。",
+  },
+  {
+    src: "site/web/index.html",
+    out: "site/zh/web/index.html",
+    path: "/web/",
+    title: "Web UI 与 Docker Compose 指南：zlib",
+    description: "运行 zlib serve 或 Docker Compose，在浏览器里搜书、下载、留存副本，发送到 Kindle 或微信读书，并通过 OPDS 目录访问。",
+    ogTitle: "Web UI 与 Docker Compose 指南",
+    ogDescription: "运行 zlib serve 或 Docker Compose，在浏览器里搜书、下载、留存副本，发送到 Kindle 或微信读书，并通过 OPDS 目录访问。",
+    ldHeadline: "在浏览器里使用 Z-Library",
+    ldDescription: "如何运行 zlib serve 或使用 Docker Compose 部署内置 Web UI、JSON API 与可选的 OPDS 1.2 目录服务。",
   },
   {
     src: "site/send-to-kindle/index.html",
@@ -118,12 +130,12 @@ function replaceOnce(html, re, replacement, label, src) {
 
 /**
  * Points links between the site's pages at their Chinese URLs: the landing
- * page and its anchors, the Kindle guide, and the OPDS guide. Assets such as
- * /style.css and /favicon.svg are not links and keep their paths.
+ * page and its anchors, the Web UI guide, the Kindle guide, and the OPDS guide.
+ * Assets such as /style.css and /favicon.svg are not links and keep their paths.
  */
 function localizeLinks(html) {
   return html.replace(
-    /(<a\b[^>]*\bhref=")\/((?:#[^"]*)?|(?:send-to-kindle|opds)\/[^"]*)"/g,
+    /(<a\b[^>]*\bhref=")\/((?:#[^"]*)?|(?:send-to-kindle|opds|web)\/[^"]*)"/g,
     (_, head, rest) => `${head}/zh/${rest}"`,
   );
 }

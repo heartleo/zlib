@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en" data-theme="mocha" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Web UI and Docker Compose Guide: zlib</title>
+<meta name="description" content="Run zlib serve or Docker Compose to search, download, save books on the server, send to Kindle or WeRead, and serve an OPDS catalog from your browser.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://zlib.heartleo.dev/web/">
+<link rel="alternate" hreflang="en" href="https://zlib.heartleo.dev/web/">
+<link rel="alternate" hreflang="zh-Hans" href="https://zlib.heartleo.dev/zh/web/">
+<link rel="alternate" hreflang="x-default" href="https://zlib.heartleo.dev/web/">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://zlib.heartleo.dev/web/">
+<meta property="og:title" content="Web UI and Docker Compose Guide">
+<meta property="og:description" content="Run zlib serve or Docker Compose to search, download, save books on the server, send to Kindle or WeRead, and serve an OPDS catalog from your browser.">
+<meta property="og:site_name" content="zlib">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:image" content="https://zlib.heartleo.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="zlib: Z-Library everywhere — showing the terminal search picker alongside its headline for Web UI, Docker, OPDS, Kindle, WeRead, and AI agents.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://zlib.heartleo.dev/og.png">
+<meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Use Z-Library from your browser",
+  "description": "How to run zlib serve or deploy with Docker Compose for the embedded Web UI, JSON API, and optional OPDS 1.2 catalog.",
+  "url": "https://zlib.heartleo.dev/web/",
+  "inLanguage": "en",
+  "author": { "@type": "Person", "name": "heartleo", "url": "https://github.com/heartleo" },
+  "publisher": { "@type": "Person", "name": "heartleo", "url": "https://github.com/heartleo" },
+  "about": {
+    "@type": "SoftwareApplication",
+    "name": "zlib",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "macOS, Linux, Windows",
+    "url": "https://zlib.heartleo.dev/"
+  }
+}
+</script>
+<script>
+(() => {
+  const r = document.documentElement;
+  let t, l;
+  try { t = localStorage.getItem("zlib.theme"); l = localStorage.getItem("zlib.lang"); } catch {}
+  r.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "latte" : "mocha");
+  /* Mirror setLang() below so Chinese readers never see English first.
+     Only on the English page: /zh/ ships with data-lang="zh". */
+  if (r.dataset.lang === "en" &&
+      (l || ((navigator.language || "en").toLowerCase().startsWith("zh") ? "zh" : "en")) === "zh") {
+    r.dataset.lang = "zh";
+    r.lang = "zh-Hans";
+  }
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,300;7..72,400;7..72,500;7..72,600;7..72,700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main"><span data-i18n="en">Skip to content</span><span data-i18n="zh">跳至正文</span></a>
+
+<!-- ── nav ─────────────────────────────────────────────────── -->
+<header class="nav enter-nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a>
+      <a href="/#web" data-i18n="en">Web UI</a><a href="/#web" data-i18n="zh">Web UI</a>
+      <a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a>
+      <a href="/#opds" data-i18n="en">OPDS</a><a href="/#opds" data-i18n="zh">OPDS</a>
+      <a href="/#agents" data-i18n="en">Agents</a><a href="/#agents" data-i18n="zh">Agent</a>
+      <a href="/#themes" data-i18n="en">Themes</a><a href="/#themes" data-i18n="zh">主题</a>
+    </nav>
+    <div class="nav-right">
+      <div class="seg" role="group" aria-label="Language">
+        <button type="button" data-lang-set="en" aria-pressed="true" aria-label="English">EN</button>
+        <button type="button" data-lang-set="zh" aria-pressed="false" aria-label="中文">中</button>
+      </div>
+      <button type="button" class="iconbtn" id="themeToggle" aria-label="Switch to light theme">
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M4.05 4.05l1.56 1.56M18.39 18.39l1.56 1.56M2.6 12h2.2M19.2 12h2.2M4.05 19.95l1.56-1.56M18.39 5.61l1.56-1.56"/></svg>
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 13.6A8.4 8.4 0 1 1 10.4 3.6a6.6 6.6 0 0 0 10 10Z"/></svg>
+      </button>
+      <a class="btn nav-star" href="https://github.com/heartleo/zlib" target="_blank" rel="noopener" aria-label="Star zlib on GitHub">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span class="nav-star-text">Star on GitHub</span>
+        <span class="nav-star-count" hidden></span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="wrap hero doc-hero">
+  <div class="doc">
+    <h1 class="rise">
+      <span data-i18n="en">Use <span class="nowrap">Z-Library</span> from your browser.</span>
+      <span data-i18n="zh">在浏览器里使用 <span class="nowrap">Z-Library。</span></span>
+    </h1>
+    <p class="lead rise d1">
+      <span data-i18n="en">One release binary serves the Web UI, JSON API, and optional OPDS 1.2 catalog.</span>
+      <span data-i18n="zh">单个发行版程序即可提供 Web UI、JSON API 与可选的 OPDS 1.2 书库。</span>
+    </p>
+
+    <div class="cmdline rise d2">
+      <span class="p" aria-hidden="true">$</span>
+      <code>zlib serve</code>
+      <button class="copy" type="button" data-copy="zlib serve"><span class="copy-idle"><span data-i18n="en">Copy</span><span data-i18n="zh">复制</span></span><span class="copy-done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg><span data-i18n="en">Copied</span><span data-i18n="zh">已复制</span></span></button>
+    </div>
+    <p class="note rise d3">
+      <span data-i18n="en">Use a release binary or Docker. <a href="/#install">Install options.</a></span>
+      <span data-i18n="zh">请使用发行版二进制或 Docker。<a href="/#install">查看安装方式</a></span>
+    </p>
+  </div>
+</section>
+
+<!-- ── standalone binary ──────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">Start without Docker.</span><span data-i18n="zh">直接启动服务。</span></h2>
+
+    <ol class="steps">
+      <li data-r>
+        <h3><span data-i18n="en">Run the server</span><span data-i18n="zh">运行服务</span></h3>
+        <p>
+          <span data-i18n="en"><span class="ln">It listens on <code>http://127.0.0.1:18766/</code> by default.</span>
+          <span class="ln">Pass <code>--port 0</code> for a free port, or set <code>ZLIB_SERVE_PORT</code>.</span></span>
+          <span data-i18n="zh"><span class="ln">默认监听 <code>http://127.0.0.1:18766/</code>。</span>
+          <span class="ln">可加 <code>--port 0</code> 选择空闲端口，或设置 <code>ZLIB_SERVE_PORT</code>。</span></span>
+        </p>
+<div class="win">
+  <div class="win-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span></div>
+<pre class="win-body"><span class="p">$</span> zlib serve
+<span class="c">One-time setup token: &lt;token&gt;</span>
+Web UI: http://127.0.0.1:18766/</pre>
+</div>
+      </li>
+
+      <li data-r>
+        <h3><span data-i18n="en">Complete first <span class="nowrap">sign-in</span></span><span data-i18n="zh">完成首次登录</span></h3>
+        <p>
+          <span data-i18n="en"><span class="ln">Open the printed URL and paste the <span class="nowrap">one-time</span> setup token from the terminal output.</span>
+          <span class="ln">Keep that output private, then create an admin password of at least 12&nbsp;characters.</span></span>
+          <span data-i18n="zh"><span class="ln">打开终端打印的地址，粘贴终端输出里的一次性初始化令牌。</span>
+          <span class="ln">请勿公开输出内容，随后设置至少 12&nbsp;位的管理密码。</span></span>
+        </p>
+      </li>
+
+      <li data-r>
+        <h3><span data-i18n="en">Connect and read</span><span data-i18n="zh">连接并开始阅读</span></h3>
+        <p>
+          <span data-i18n="en"><span class="ln">The binary shares your saved CLI login by default.</span>
+          <span class="ln">Search books, save server copies, or deliver straight to Kindle and WeRead.</span></span>
+          <span data-i18n="zh"><span class="ln">默认沿用命令行保存的登录状态。</span>
+          <span class="ln">可搜书、留存服务器副本，或直接发送到 Kindle 与微信读书。</span></span>
+        </p>
+      </li>
+    </ol>
+  </div>
+</div></section>
+
+<!-- ── docker compose ─────────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">Deploy with Docker Compose.</span><span data-i18n="zh">用 Docker Compose 部署。</span></h2>
+    <p data-r>
+      <span data-i18n="en"><span class="ln">Save <code>compose.yaml</code> in its own folder and start the container.</span>
+      <span class="ln">The image supports <code>linux/amd64</code> and <code>linux/arm64</code> and listens on <code>http://127.0.0.1:18765/</code>.</span></span>
+      <span data-i18n="zh"><span class="ln">将 <code>compose.yaml</code> 放入独立目录后启动容器。</span>
+      <span class="ln">镜像支持 <code>linux/amd64</code> 与 <code>linux/arm64</code>，默认监听 <code>http://127.0.0.1:18765/</code>。</span></span>
+    </p>
+<div class="win" data-r>
+  <div class="win-bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span></div>
+<pre class="win-body"><span class="p">$</span> curl -fsSLO https://raw.githubusercontent.com/heartleo/zlib/main/compose.yaml
+<span class="p">$</span> curl -fsSLO https://raw.githubusercontent.com/heartleo/zlib/main/.env.example
+<span class="p">$</span> docker compose up -d --pull always
+<span class="p">$</span> docker compose logs zlib</pre>
+</div>
+    <p class="gap-top" data-r>
+      <span data-i18n="en"><span class="ln">Open <code>http://127.0.0.1:18765/</code> (the container logs print <code>0.0.0.0:18765</code>).</span>
+      <span class="ln">Paste the <span class="nowrap">one-time</span> setup token from the logs, set an admin password of at least 12&nbsp;characters, and connect <span class="nowrap">Z-Library</span>.</span></span>
+      <span data-i18n="zh"><span class="ln">打开 <code>http://127.0.0.1:18765/</code>（容器日志会打印 <code>0.0.0.0:18765</code>）。</span>
+      <span class="ln">粘贴日志里的一次性初始化令牌，设置至少 12&nbsp;位的管理密码，并连接你的 <span class="nowrap">Z-Library</span> 账号。</span></span>
+    </p>
+    <p data-r>
+      <span data-i18n="en">Copy <a href="https://github.com/heartleo/zlib/blob/main/.env.example" target="_blank" rel="noopener"><code>.env.example</code></a> to a private <code>.env</code> beside <code>compose.yaml</code> to customize the variables below, then run <code>docker compose up -d</code> after edits.</span>
+      <span data-i18n="zh">将 <a href="https://github.com/heartleo/zlib/blob/main/.env.example" target="_blank" rel="noopener"><code>.env.example</code></a> 复制为同目录的私有 <code>.env</code> 即可调整下列变量，修改后重新运行 <code>docker compose up -d</code>。</span>
+    </p>
+    <div class="tbl-scroll" data-r>
+      <table class="doc-t">
+        <thead>
+          <tr>
+            <th><span data-i18n="en">Variable</span><span data-i18n="zh">变量</span></th>
+            <th><span data-i18n="en">Purpose</span><span data-i18n="zh">说明</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>ZLIB_PORT</code></td>
+            <td><span data-i18n="en">Host port on <code>127.0.0.1</code>; defaults to <code>18765</code></span><span data-i18n="zh">宿主机回环端口，默认为 <code>18765</code></span></td>
+          </tr>
+          <tr>
+            <td><code>ZLIB_IMAGE</code></td>
+            <td><span data-i18n="en">Default: <code>ghcr.io/heartleo/zlib:latest</code> <span class="nowrap">(omit <code>v</code> to pin)</span></span><span data-i18n="zh">默认 <code>ghcr.io/heartleo/zlib:latest</code> <span class="nowrap">（固定版本不含 <code>v</code>）</span></span></td>
+          </tr>
+          <tr>
+            <td><code>ZLIB_PROXY</code></td>
+            <td><span data-i18n="en">Optional HTTP, HTTPS, SOCKS5, or SOCKS5H proxy for <span class="nowrap">Z-Library</span></span><span data-i18n="zh"><span class="nowrap">Z-Library</span> 代理（HTTP、HTTPS、SOCKS5 或 SOCKS5H）</span></td>
+          </tr>
+          <tr>
+            <td><code>ZLIB_SMTP_PWD</code></td>
+            <td><span data-i18n="en">SMTP password for Kindle, alongside <code>ZLIB_KINDLE_*</code> and <code>ZLIB_SMTP_*</code></span><span data-i18n="zh">Kindle 邮件密码，可配合 <code>ZLIB_KINDLE_*</code> 等变量配置</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="gap-top" data-r>
+      <span data-i18n="en"><span class="ln">Compose fixes container storage at <code>/data</code> and <code>/downloads</code> using named volumes; edit the mounts in <code>compose.yaml</code> to change them.</span>
+      <span class="ln">Standalone <code>zlib serve</code> uses <code>ZLIB_DATA_DIR</code> and <code>ZLIB_DOWNLOAD_DIR</code>.</span></span>
+      <span data-i18n="zh"><span class="ln">Compose 固定将命名卷挂载到容器内的 <code>/data</code> 与 <code>/downloads</code>，如需修改请编辑 <code>compose.yaml</code> 的挂载配置。</span>
+      <span class="ln">独立运行 <code>zlib serve</code> 可用 <code>ZLIB_DATA_DIR</code>、<code>ZLIB_DOWNLOAD_DIR</code> 改路径。</span></span>
+    </p>
+  </div>
+</div></section>
+
+<!-- ── inside the web ui ──────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">What’s inside.</span><span data-i18n="zh">核心功能。</span></h2>
+    <div class="tbl-scroll" data-r>
+      <table class="doc-t">
+        <thead>
+          <tr>
+            <th><span data-i18n="en">Area</span><span data-i18n="zh">模块</span></th>
+            <th><span data-i18n="en">What it does</span><span data-i18n="zh">功能说明</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span data-i18n="en">Discover &amp; search</span><span data-i18n="zh">发现与搜索</span></td>
+            <td><span data-i18n="en">Browse shelves, filter search by format, language, and year, or press <code>Ctrl+K</code> / <code>Cmd+K</code> for commands</span><span data-i18n="zh">浏览书架，在搜索页按格式、语言与年份筛选，按 <code>Ctrl+K</code> / <code>Cmd+K</code> 打开命令面板</span></td>
+          </tr>
+          <tr>
+            <td><span data-i18n="en">Server library</span><span data-i18n="zh">服务器书库</span></td>
+            <td><span data-i18n="en">Reuse or delete copies saved from book details without spending extra quota</span><span data-i18n="zh">复用或删除从图书详情留存的副本，再次下载与发送不耗额度</span></td>
+          </tr>
+          <tr>
+            <td><span data-i18n="en">Dashboard</span><span data-i18n="zh">仪表盘</span></td>
+            <td><span data-i18n="en">Compare favorites with download history to spot books not yet downloaded</span><span data-i18n="zh">对比收藏与下载历史，快速找出尚未下载的图书</span></td>
+          </tr>
+          <tr>
+            <td><span data-i18n="en">Readers &amp; OPDS</span><span data-i18n="zh">阅读器与目录</span></td>
+            <td><span data-i18n="en">Kindle delivery, WeRead import (WeChat QR login), and a <span class="nowrap">password-protected</span> <code>/opds/</code> catalog</span><span data-i18n="zh">投递 Kindle、导入微信读书（微信扫码登录），或开启带独立密码的 <code>/opds/</code> 目录</span></td>
+          </tr>
+          <tr>
+            <td><span data-i18n="en">Diagnostics</span><span data-i18n="zh">网络诊断</span></td>
+            <td><span data-i18n="en">Test mirrors live from the server network and check <code>/healthz</code></span><span data-i18n="zh">实时检测服务端网络可用的镜像，并提供 <code>/healthz</code> 健康检查接口</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div></section>
+
+<!-- ── faq ─────────────────────────────────────────────────── -->
+<section class="section ruled"><div class="wrap">
+  <div class="doc" data-reveal>
+    <h2 data-r><span data-i18n="en">Common questions.</span><span data-i18n="zh">常见问题。</span></h2>
+
+    <div class="faq">
+      <details data-r>
+        <summary><span data-i18n="en">How do I reach it from another device?</span><span data-i18n="zh">如何从手机或其他设备访问？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">The server speaks plain HTTP and binds to loopback by default.</span>
+          <span class="ln">Put it behind an HTTPS reverse proxy at the origin root and forward <code>Host</code>, <code>Origin</code>, cookies, <code>Authorization</code>, <code>/api/v1/</code>, <code>/assets/</code>, and <code>/opds/</code>.</span></span>
+          <span data-i18n="zh"><span class="ln">服务端默认使用明文 HTTP 并仅监听本机回环地址。</span>
+          <span class="ln">请在前方配置 HTTPS 反向代理并挂载在根路径，透传 <code>Host</code>、<code>Origin</code>、Cookie、<code>Authorization</code> 以及 <code>/api/v1/</code>、<code>/assets/</code> 和 <code>/opds/</code>。</span></span>
+        </p>
+      </details>
+      <details data-r>
+        <summary><span data-i18n="en">How do I back up and upgrade Docker safely?</span><span data-i18n="zh">Docker 如何安全备份与升级？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">Stop the container with <code>docker compose stop zlib</code> and back up both the <code>data</code> and <code>downloads</code> volumes before pulling a new image.</span>
+          <span class="ln">Avoid <code>docker compose down -v</code>, which deletes both volumes.</span></span>
+          <span data-i18n="zh"><span class="ln">升级前先运行 <code>docker compose stop zlib</code> 停止容器，并备份 <code>data</code> 与 <code>downloads</code> 两个数据卷。</span>
+          <span class="ln">切勿执行 <code>docker compose down -v</code>，该命令会删除两个数据卷。</span></span>
+        </p>
+      </details>
+      <details data-r>
+        <summary><span data-i18n="en">Why does <code>zlib serve</code> say web assets are missing?</span><span data-i18n="zh">为什么提示缺少 Web 静态资源？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln">A plain <code>go install</code> skips building the Vite frontend bundle.</span>
+          <span class="ln">Download a release binary, pull the Docker image, or build from source with <code>make build</code>.</span></span>
+          <span data-i18n="zh"><span class="ln">直接使用 <code>go install</code> 不会构建前端界面资源。</span>
+          <span class="ln">请改用发行版二进制、Docker 镜像，或在源码目录运行 <code>make build</code> 构建。</span></span>
+        </p>
+      </details>
+      <details data-r>
+        <summary><span data-i18n="en">How does <code>/opds/</code> differ from <code>zlib opds</code>?</span><span data-i18n="zh">内置 <code>/opds/</code> 与 <code>zlib opds</code> 有什么区别？</span></summary>
+        <p>
+          <span data-i18n="en"><span class="ln"><code>zlib serve</code> mounts the catalog under <code>/opds/</code> with a QR code and settings UI on the same port.</span>
+          <span class="ln">Standalone <a href="/opds/"><code>zlib opds</code></a> serves OPDS directly at <code>/</code> without the web app.</span></span>
+          <span data-i18n="zh"><span class="ln"><code>zlib serve</code> 在同一端口的 <code>/opds/</code> 下提供书库，并附带二维码与设置界面。</span>
+          <span class="ln">独立的 <a href="/opds/"><code>zlib opds</code></a> 直接在根路径 <code>/</code> 启动书库，不包含网页端。</span></span>
+        </p>
+      </details>
+    </div>
+  </div>
+</div></section>
+
+<!-- ── cta ─────────────────────────────────────────────────── -->
+<section class="section tight band"><div class="wrap">
+  <div class="doc doc-close" data-reveal>
+    <h2 data-r><span data-i18n="en">Get zlib.</span><span data-i18n="zh">获取 zlib。</span></h2>
+    <p class="lead" data-r>
+      <span data-i18n="en"><span class="ln">Free and MIT licensed.</span> No telemetry; connects only to the services each command needs.</span>
+      <span data-i18n="zh"><span class="ln">免费开源，采用 MIT 许可证。</span>无任何遥测，仅连接当前命令所需的服务。</span>
+    </p>
+    <div class="btns" data-r>
+      <a class="btn pri" href="/#install"><span data-i18n="en">Installation options</span><span data-i18n="zh">安装方式</span></a>
+      <a class="btn" href="https://github.com/heartleo/zlib" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        Star on GitHub
+      </a>
+    </div>
+  </div>
+</div></section>
+
+</main>
+
+<footer data-reveal>
+  <div class="wrap">
+    <div class="f-grid">
+      <div class="f-brand" data-r>
+        <a class="brand" href="/" translate="no">zlib<span class="caret" aria-hidden="true"></span></a>
+      </div>
+      <div data-r>
+        <h3><span data-i18n="en">Start</span><span data-i18n="zh">开始</span></h3>
+        <ul>
+          <li><a href="/#install" data-i18n="en">Install</a><a href="/#install" data-i18n="zh">安装</a></li>
+          <li><a href="/#commands" data-i18n="en">Commands</a><a href="/#commands" data-i18n="zh">命令</a></li>
+          <li><a href="/opds/" data-i18n="en">OPDS catalog</a><a href="/opds/" data-i18n="zh">OPDS 书库</a></li>
+          <li><a href="/send-to-kindle/" data-i18n="en">Send to Kindle</a><a href="/send-to-kindle/" data-i18n="zh">发送到 Kindle</a></li>
+        </ul>
+      </div>
+      <div data-r>
+        <h3><span data-i18n="en">Docs</span><span data-i18n="zh">文档</span></h3>
+        <ul>
+          <li><a href="https://github.com/heartleo/zlib#readme" target="_blank" rel="noopener"><span data-i18n="en">Readme</span><span data-i18n="zh">英文 Readme</span></a></li>
+          <li><a href="https://github.com/heartleo/zlib/blob/main/README.zh.md" target="_blank" rel="noopener">中文 Readme</a></li>
+        </ul>
+      </div>
+      <div data-r>
+        <h3><span data-i18n="en">Project</span><span data-i18n="zh">项目</span></h3>
+        <ul>
+          <li><a href="https://github.com/heartleo/zlib" target="_blank" rel="noopener">GitHub</a></li>
+          <li><a href="https://github.com/heartleo/zlib/releases" target="_blank" rel="noopener" data-i18n="en">Releases</a><a href="https://github.com/heartleo/zlib/releases" target="_blank" rel="noopener" data-i18n="zh">发行版</a></li>
+          <li><a href="https://github.com/heartleo/zlib/issues" target="_blank" rel="noopener" data-i18n="en">Report an issue</a><a href="https://github.com/heartleo/zlib/issues" target="_blank" rel="noopener" data-i18n="zh">反馈问题</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="f-base" data-r>
+      <span>&copy; 2026 heartleo</span>
+      <a href="https://github.com/heartleo/zlib/blob/main/LICENSE" target="_blank" rel="noopener"><span data-i18n="en">MIT License</span><span data-i18n="zh">MIT 许可证</span></a>
+    </div>
+  </div>
+</footer>
+
+<script src="/site.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+
+  const syncThemeLabel = () => {
+    const isZh = root.dataset.lang === "zh";
+    const isMocha = root.dataset.theme === "mocha";
+    const tb = $("#themeToggle");
+    if (tb) tb.setAttribute("aria-label", isZh ? (isMocha ? "切换为浅色主题" : "切换为深色主题") : (isMocha ? "Switch to light theme" : "Switch to dark theme"));
+  };
+  /* Theme, sharing the landing page's stored preference. */
+  const setTheme = t => {
+    root.dataset.theme = t;
+    try { localStorage.setItem("zlib.theme", t); } catch {}
+    syncThemeLabel();
+  };
+  /* Language, sharing the landing page's stored preference. */
+  const setLang = l => {
+    root.dataset.lang = l;
+    root.setAttribute("lang", l === "zh" ? "zh-Hans" : "en");
+    try { localStorage.setItem("zlib.lang", l); } catch {}
+    $$("[data-lang-set]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.langSet === l)));
+    syncThemeLabel();
+  };
+
+  let savedTheme, savedLang;
+  try { savedTheme = localStorage.getItem("zlib.theme"); savedLang = localStorage.getItem("zlib.lang"); } catch {}
+  setTheme(savedTheme || (matchMedia("(prefers-color-scheme: light)").matches ? "latte" : "mocha"));
+  setLang(savedLang || ((navigator.language || "en").toLowerCase().startsWith("zh") ? "zh" : "en"));
+  /* Theme and language changes cross-fade through site.js when it loaded. */
+  const swap = f => (window.zlibMotion ? window.zlibMotion.swap(f) : f());
+  $("#themeToggle").addEventListener("click", () =>
+    swap(() => setTheme(root.dataset.theme === "mocha" ? "latte" : "mocha")));
+  $$("[data-lang-set]").forEach(b => b.addEventListener("click", () => swap(() => setLang(b.dataset.langSet))));
+
+  /* Copy buttons. */
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-copy]");
+    if (!b) return;
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy);
+      b.dataset.done = "1";
+      setTimeout(() => delete b.dataset.done, 1400);
+    } catch {}
+  });
+
+  /* ── star count on the nav button ────────────────────── */
+  const starEl = $(".nav-star-count");
+  if (starEl) {
+    const KEY = "zlib.stars", TTL = 3600e3;
+    const fmt = n => n < 1000 ? String(n) : (n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, "") + "k";
+    const show = n => {
+      starEl.textContent = fmt(n);
+      starEl.hidden = false;
+      starEl.closest("a").setAttribute("aria-label", `Star zlib on GitHub (${n.toLocaleString("en")} stars)`);
+    };
+    let cached;
+    try { cached = JSON.parse(localStorage.getItem(KEY)); } catch {}
+    if (cached && Number.isInteger(cached.n)) show(cached.n);
+    if (!cached || !(Date.now() - cached.t < TTL)) {
+      fetch("https://api.github.com/repos/heartleo/zlib", { headers: { Accept: "application/vnd.github+json" } })
+        .then(r => r.ok ? r.json() : Promise.reject(r.status))
+        .then(d => {
+          if (!Number.isInteger(d.stargazers_count)) return;
+          show(d.stargazers_count);
+          try { localStorage.setItem(KEY, JSON.stringify({ n: d.stargazers_count, t: Date.now() })); } catch {}
+        })
+        .catch(() => {});
+    }
+  }
+
+  /* A hairline under the nav once the page scrolls, as on the landing page. */
+  const nav = $(".nav");
+  const onScroll = () => nav.toggleAttribute("data-scrolled", scrollY > 8);
+  addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+})();
+</script>
+
+</body>
+</html>
