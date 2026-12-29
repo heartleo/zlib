@@ -119,7 +119,7 @@ var historyCmd = &cobra.Command{
 			}
 			rows = append(rows, []string{
 				fmt.Sprintf("%d", i+1), id,
-				runewidth.Truncate(item.Name, 50, ""),
+				runewidth.Truncate(bookCell(bookLabel(item.Name)), 50, ""),
 				ext, size, item.Date,
 			})
 		}

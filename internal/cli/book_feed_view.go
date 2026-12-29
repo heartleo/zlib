@@ -173,13 +173,14 @@ func (m searchSelectModel) feedViewWith(column, empty, status, navigation string
 	numberWidth := len(fmt.Sprint(len(m.books)))
 	titleNeed, detailNeed := len("Title"), ansi.StringWidth(column)
 	for _, book := range m.books {
-		titleNeed = max(titleNeed, ansi.StringWidth(bookCell(book.Name)))
-		detailNeed = max(detailNeed, ansi.StringWidth(bookCell(strings.Join(book.Authors, ", "))))
+		title, authors := bookListCells(book)
+		titleNeed = max(titleNeed, ansi.StringWidth(title))
+		detailNeed = max(detailNeed, ansi.StringWidth(authors))
 	}
 	titleWidth, authorWidth, gapWidth := bookColumnWidths(width, numberWidth, titleNeed, detailNeed)
 	gap := strings.Repeat(" ", gapWidth)
 	cell := func(s string, w int) string {
-		s = ansi.Truncate(bookCell(s), w, "…")
+		s = ansi.Truncate(s, w, "…")
 		return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
 	}
 	row := func(number, title, author string) string {
@@ -191,8 +192,8 @@ func (m searchSelectModel) feedViewWith(column, empty, status, navigation string
 	}
 	lines = append(lines, muted.Render(row("#", "Title", column)))
 	for i := start; i < end; i++ {
-		book := m.books[i]
-		s := row(fmt.Sprint(i+1), book.Name, strings.Join(book.Authors, ", "))
+		title, authors := bookListCells(m.books[i])
+		s := row(fmt.Sprint(i+1), title, authors)
 		if i == cursor {
 			s = styledListRow(s[2:], true, width, currentTheme)
 		} else {
@@ -206,7 +207,8 @@ func (m searchSelectModel) feedViewWith(column, empty, status, navigation string
 	book := m.books[cursor]
 	if !showCard {
 		lines = append(lines, "")
-		preview := strings.Split(ansi.Wrap(bookCell(book.Name), width, ""), "\n")
+		name, authors := bookListCells(book)
+		preview := strings.Split(ansi.Wrap(name, width, ""), "\n")
 		for i := range 3 {
 			line := ""
 			if i < len(preview) {
@@ -217,7 +219,7 @@ func (m searchSelectModel) feedViewWith(column, empty, status, navigation string
 			}
 			lines = append(lines, accent.Render(line))
 		}
-		lines = append(lines, muted.Render(ansi.Truncate(bookCell(strings.Join(book.Authors, ", ")), width, "…")))
+		lines = append(lines, muted.Render(ansi.Truncate(authors, width, "…")))
 		lines = append(lines, ansi.Truncate(feedBookMetadata(book), width, "…"), "")
 	}
 	help := "↑/↓ select · PgUp/PgDn scroll · i details · enter download · s Kindle · " + m.exitHint()
@@ -337,10 +339,14 @@ func bookCardLayout(book zlib.Book, width, height int) (int, bool) {
 
 func selectedBookCardWithCover(book zlib.Book, width, height int, cover string) string {
 	inner, showCover := bookCardLayout(book, width, height)
+	book.Publisher = bookLabel(book.Publisher)
+	book.Categories = bookLabel(book.Categories)
+	book.Edition = bookLabel(book.Edition)
 	accent := lipgloss.NewStyle().Foreground(currentTheme.Accent).Bold(true)
 	primary := lipgloss.NewStyle().Foreground(currentTheme.Title)
 	muted := lipgloss.NewStyle().Foreground(currentTheme.Muted)
-	title := strings.Split(ansi.Wrap(bookCell(book.Name), inner, ""), "\n")
+	name, authors := bookListCells(book)
+	title := strings.Split(ansi.Wrap(name, inner, ""), "\n")
 	var lines []string
 	for i := range 2 {
 		line := ""
@@ -352,7 +358,7 @@ func selectedBookCardWithCover(book zlib.Book, width, height int, cover string) 
 		}
 		lines = append(lines, accent.Render(line))
 	}
-	lines = append(lines, primary.Render(ansi.Truncate(bookCell(strings.Join(book.Authors, ", ")), inner, "…")))
+	lines = append(lines, primary.Render(ansi.Truncate(authors, inner, "…")))
 	var details []string
 	fileDetails := []string{strings.ToUpper(book.Extension), book.Size}
 	if selectedBookCardRows(width, height) == 8 {

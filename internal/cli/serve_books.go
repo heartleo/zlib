@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"image/jpeg"
 	"io"
 	"mime"
@@ -36,27 +35,18 @@ func webRef(w http.ResponseWriter, r *http.Request) string {
 	return ref
 }
 
-// Some feeds encode punctuation as HTML entities, even in plain-text titles.
-// Clean the decoded text again because numeric references can encode controls.
-func webLabel(s string) string {
-	if !strings.Contains(s, "&") || !strings.Contains(s, ";") {
-		return s
-	}
-	return safeText(html.UnescapeString(s))
-}
-
 // Only expose local image IDs. Remote links can contain signed parameters.
 func (a *webApp) public(b zlib.Book) zlib.Book {
 	b.URL = ""
 	b.DownloadURL = ""
-	b.Name = webLabel(b.Name)
+	b.Name = bookLabel(b.Name)
 	b.Authors = slices.Clone(b.Authors)
 	for i, author := range b.Authors {
-		b.Authors[i] = webLabel(author)
+		b.Authors[i] = bookLabel(author)
 	}
-	b.Publisher = webLabel(b.Publisher)
-	b.Categories = webLabel(b.Categories)
-	b.Edition = webLabel(b.Edition)
+	b.Publisher = bookLabel(b.Publisher)
+	b.Categories = bookLabel(b.Categories)
+	b.Edition = bookLabel(b.Edition)
 	if b.Cover != "" {
 		id := fmt.Sprintf("%x", sha256.Sum256([]byte(b.Cover)))
 		a.coverMu.Lock()

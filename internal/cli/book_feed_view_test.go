@@ -14,6 +14,71 @@ import (
 	zlib "github.com/heartleo/zlib/internal/zlib"
 )
 
+func TestBookLabelsDecodedBeforeLayout(t *testing.T) {
+	encoded := zlib.Book{
+		ID: "1", Hash: "fixture", Name: "Reader&#039;s Atlas &amp; Guide&#27;",
+		Authors: []string{"A &amp; B", "O&#x27;Brien"}, Publisher: "A &amp; B",
+		Categories: "Arts &amp; Crafts", Edition: "2&#43;",
+	}
+	plain := zlib.Book{
+		ID: "1", Hash: "fixture", Name: "Reader's Atlas & Guide",
+		Authors: []string{"A & B", "O'Brien"}, Publisher: "A & B",
+		Categories: "Arts & Crafts", Edition: "2+",
+	}
+	for _, width := range []int{40, 80, 120} {
+		for _, view := range []string{"search", "feed", "preview", "details", "confirm"} {
+			t.Run(fmt.Sprintf("%s/%d", view, width), func(t *testing.T) {
+				render := func(b zlib.Book) string {
+					m := feedTestModel()
+					m.width, m.height = width, 24
+					m.books = []zlib.Book{b}
+					m.showBookCard = view != "preview"
+					if view == "search" {
+						m.feed = nil
+					}
+					m.detailOpen = view == "details"
+					m.confirmDownload = view == "confirm"
+					return m.View().Content
+				}
+				if got, want := render(encoded), render(plain); got != want {
+					t.Fatalf("encoded labels changed layout:\n%s", ansi.Strip(got))
+				}
+			})
+		}
+	}
+	if encoded.Authors[0] != "A &amp; B" {
+		t.Fatal("rendering mutated the source authors")
+	}
+}
+
+func TestBookLabelsDecodedOnceWithCachedDetails(t *testing.T) {
+	m := feedTestModel()
+	m.width, m.height, m.showBookCard = 80, 24, true
+	m.books = []zlib.Book{{ID: "1", Hash: "fixture", Name: "A &amp; B&#039;s"}}
+	m.details.store(bookDetailResultMsg{ref: m.selectedBookRef(), book: zlib.Book{Name: "A & B's"}})
+	if got := ansi.Strip(m.View().Content); strings.Count(got, "A & B's") != 2 {
+		t.Fatalf("card and list disagree:\n%s", got)
+	}
+	m.books[0].Name = "Literal &amp;amp;"
+	if got := ansi.Strip(m.View().Content); !strings.Contains(got, "Literal &amp; ") {
+		t.Fatalf("expected one decoding pass:\n%s", got)
+	}
+}
+
+func TestBookTableDecodesBeforeTruncating(t *testing.T) {
+	name := strings.Repeat("A", 47) + " &amp;B"
+	books := []zlib.Book{{Name: name, Authors: []string{"Reader&#039;s Group"}}}
+	var out strings.Builder
+	printBookTable(&out, books)
+	got := ansi.Strip(out.String())
+	if !strings.Contains(got, strings.Repeat("A", 47)+" &B") || !strings.Contains(got, "Reader's Group") {
+		t.Fatalf("unexpected book table:\n%s", got)
+	}
+	if books[0].Name != name || books[0].Authors[0] != "Reader&#039;s Group" {
+		t.Fatal("printing changed the original catalogue data")
+	}
+}
+
 func TestSearchViewportMovesOnlyAtItsEdges(t *testing.T) {
 	m := feedTestModel()
 	m.feed = nil
