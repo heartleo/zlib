@@ -483,25 +483,80 @@ func abs(n int) int {
 	return n
 }
 
-func TestITermScaleConvertsPointsToPixels(t *testing.T) {
-	scale, ok := parseITermScale("\x1b]1337;ReportCellSize=18.0;9.0;2.0\x1b\\")
-	if !ok || scale != 2 {
-		t.Fatalf("scale = %v, %v", scale, ok)
+func TestITermCoverFitsAcrossCellReports(t *testing.T) {
+	defer coverGraphicsAvailable.Store(coverGraphicsAvailable.Load())
+	osc := uv.UnknownOscEvent("\x1b]1337;ReportCellSize=18;8;2\x1b\\")
+	points := uv.CellSizeEvent{Width: 8, Height: 18}
+	pixels := uv.CellSizeEvent{Width: 16, Height: 36}
+	for _, tc := range []struct {
+		name    string
+		replies []tea.Msg
+	}{
+		{"points", []tea.Msg{points, osc}},
+		{"pixels", []tea.Msg{pixels, osc}},
+		{"osc-before-points", []tea.Msg{osc, points}},
+		{"osc-before-pixels", []tea.Msg{osc, pixels}},
+		{"osc-only", []tea.Msg{osc}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &coverGraphicsModel{inner: pixelCoverFixture()}
+			for _, reply := range tc.replies {
+				m.Update(reply)
+			}
+			if w, h := m.caps.cellSize(); w != 16 || h != 36 {
+				t.Fatalf("cell size = %dx%d, want 16x36", w, h)
+			}
+			m.Update(uv.PrimaryDeviceAttributesEvent{4})
+			for _, protocol := range []string{"Sixel", "Kitty"} {
+				if protocol == "Kitty" {
+					m.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: coverGraphicsID}, Payload: []byte("OK")})
+				}
+				f := encodeCoverFrame(m.source(), m.caps)
+				if f == nil || f.protocol != protocol {
+					t.Fatalf("missing %s frame", protocol)
+				}
+				if f.pixelHeight != coverRows*36 || f.pixelWidth > coverWidth*16 {
+					t.Errorf("%s cover %dx%d outside %dx%d slot", protocol, f.pixelWidth, f.pixelHeight, coverWidth*16, coverRows*36)
+				}
+			}
+		})
 	}
-	for _, bad := range []string{"1337;ReportCellSize=18.0;9.0", "1337;ReportCellSize=a;b;c", "1337;Other=1;2;3", "1337;ReportCellSize=18;9;0"} {
-		if _, ok := parseITermScale(bad); ok {
-			t.Fatalf("accepted %q", bad)
+}
+
+func TestITermResizeDiscardsPreviousMetrics(t *testing.T) {
+	defer coverGraphicsAvailable.Store(coverGraphicsAvailable.Load())
+	m := &coverGraphicsModel{inner: pixelCoverFixture()}
+	m.Update(uv.UnknownOscEvent("1337;ReportCellSize=18;8;2"))
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	if w, h := m.caps.cellSize(); w != 0 || h != 0 {
+		t.Fatalf("stale cell after resize: %dx%d", w, h)
+	}
+	m.Update(uv.PixelSizeEvent{Width: 1200, Height: 480})
+	if w, h := m.caps.cellSize(); w != 10 || h != 20 {
+		t.Fatalf("window fallback = %dx%d, want 10x20", w, h)
+	}
+}
+
+func TestITermCellSizeReports(t *testing.T) {
+	for _, tc := range []struct {
+		osc  string
+		want image.Point
+	}{
+		{"\x1b]1337;ReportCellSize=18.0;9.0;2.0\x1b\\", image.Pt(18, 36)},
+		{"\x1b]1337;ReportCellSize=17.25;8.5;2\a", image.Pt(17, 34)},
+		{"1337;ReportCellSize=17;8;1", image.Pt(8, 17)},
+	} {
+		if got := parseITermCellSize(tc.osc); got != tc.want {
+			t.Errorf("%q: got %v, want %v", tc.osc, got, tc.want)
 		}
 	}
-	m := &coverGraphicsModel{inner: pixelCoverFixture(), output: &coverOutput{target: &bytes.Buffer{}}}
-	m.Update(uv.CellSizeEvent{Width: 9, Height: 18})
-	m.Update(uv.PrimaryDeviceAttributesEvent{4})
-	m.Update(uv.UnknownOscEvent("\x1b]1337;ReportCellSize=18.0;9.0;2.0\x1b\\"))
-	if w, h := m.caps.cellSize(); w != 18 || h != 36 {
-		t.Fatalf("cell size = %dx%d, want 18x36", w, h)
-	}
-	f := encodeCoverFrame(m.source(), m.caps)
-	if f == nil || f.pixelHeight != coverRows*36 {
-		t.Fatalf("cover not sized in physical pixels: %+v", f)
+	for _, bad := range []string{
+		"1337;ReportCellSize=18.0;9.0", "1337;ReportCellSize=a;b;c", "1337;Other=1;2;3",
+		"1337;ReportCellSize=18;9;0", "1337;ReportCellSize=18;9;NaN", "1337;ReportCellSize=18;NaN;2",
+		"1337;ReportCellSize=+Inf;9;2", "1337;ReportCellSize=18;0;2", "1337;ReportCellSize=300;9;2",
+	} {
+		if got := parseITermCellSize(bad); got != (image.Point{}) {
+			t.Errorf("accepted %q as %v", bad, got)
+		}
 	}
 }
