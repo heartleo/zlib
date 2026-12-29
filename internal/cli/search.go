@@ -95,8 +95,7 @@ var searchCmd = &cobra.Command{
 			if id == "" {
 				id = "-"
 			}
-			authors := strings.Join(b.Authors, ", ")
-			title := b.Name
+			title, authors := bookListCells(b)
 			if !fullTitle {
 				title = runewidth.Truncate(title, 40, "")
 			}

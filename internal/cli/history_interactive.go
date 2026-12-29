@@ -374,12 +374,12 @@ func (m historySelectModel) View() tea.View {
 	}
 	if m.confirmDownload {
 		book := m.items[m.cursor]
-		v.Content = confirmationDialog(v.Content, m.width, m.height, downloadPrompt(book.ContentType), book.Name, historyCommandID(book), "", "Download", m.downloadFocused, false)
+		v.Content = confirmationDialog(v.Content, m.width, m.height, downloadPrompt(book.ContentType), bookLabel(book.Name), historyCommandID(book), "", "Download", m.downloadFocused, false)
 	}
 	return fullScreenView(m.width, m.height, v.Content)
 }
 
 func (m historySelectModel) deleteDialog(background string) string {
 	book := m.items[m.cursor]
-	return confirmationDialog(background, m.width, m.height, "Delete history?", book.Name, book.ID, "Local files are kept.", "Delete", m.deleteFocused, true)
+	return confirmationDialog(background, m.width, m.height, "Delete history?", bookLabel(book.Name), book.ID, "Local files are kept.", "Delete", m.deleteFocused, true)
 }

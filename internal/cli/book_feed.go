@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"html"
 	"io"
 	"strings"
 
@@ -78,13 +79,27 @@ func newBookFeedCommand(name, description, summary string, load func(*zlib.Clien
 	return cmd
 }
 
+// Some feeds encode punctuation as HTML entities, even in plain-text titles.
+// Clean the decoded text again because numeric references can encode controls.
+func bookLabel(s string) string {
+	if !strings.Contains(s, "&") || !strings.Contains(s, ";") {
+		return s
+	}
+	return safeText(html.UnescapeString(s))
+}
+
+func bookListCells(b zlib.Book) (title, authors string) {
+	return bookCell(bookLabel(b.Name)), bookCell(bookLabel(strings.Join(b.Authors, ", ")))
+}
+
 func printBookTable(out io.Writer, books []zlib.Book) {
 	rows := make([][]string, 0, len(books))
 	for i, book := range books {
+		title, authors := bookListCells(book)
 		rows = append(rows, []string{
 			fmt.Sprintf("%d", i+1), bookCommandID(book),
-			runewidth.Truncate(bookCell(book.Name), 50, "…"),
-			runewidth.Truncate(bookCell(strings.Join(book.Authors, ", ")), 24, "…"),
+			runewidth.Truncate(title, 50, "…"),
+			runewidth.Truncate(authors, 24, "…"),
 		})
 	}
 	t := table.New().

@@ -13,9 +13,11 @@ is text only, with no empty column, no placeholder, and no cover requests.
 | Sixel | DA1 attribute 4 |
 
 Both also need the terminal to report its cell size, which zlib uses to fit the
-image. If both protocols are available, Kitty is used. iTerm2 on a HiDPI Mac
-reports sizes in points, so zlib also asks it for its pixel scale
-(`OSC 1337;ReportCellSize`) to size covers correctly.
+image. If both protocols are available, Kitty is used. For iTerm2, zlib uses the cell
+dimensions in points and the scale from the same `OSC 1337;ReportCellSize`
+reply. This works across the change in iTerm2 3.7.11, when `CSI 16 t` began
+reporting device pixels instead of points. Without a valid OSC reply, zlib
+uses the reported cell size or estimates it from the window dimensions.
 
 Detection is by query, not by terminal name. Terminals that implement Kitty
 graphics include Kitty, WezTerm and Ghostty; Sixel is implemented by foot,

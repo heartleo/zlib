@@ -31,52 +31,55 @@ type coverCapabilities struct {
 	cellWidth, cellHeight   int
 	pixelWidth, pixelHeight int
 	cols, rows              int
-	// scale converts reported sizes to physical pixels. iTerm2 on a HiDPI Mac
-	// reports cell and window sizes in points but draws images in pixels; it
-	// states the factor through OSC 1337 ReportCellSize. Zero means 1.
-	scale float64
+	iTermCell               image.Point
 }
 
-// iTermCellSizeQuery asks iTerm2 for its pixel scale. Other terminals ignore it.
+const maxCellPixels = 512
 const iTermCellSizeQuery = "\x1b]1337;ReportCellSize\a"
 
-// parseITermScale reads the scale from the reply
-// "ESC ] 1337;ReportCellSize=<h>;<w>;<scale> ST". The framing may or may not be
-// present, depending on how the input parser hands the sequence over.
-func parseITermScale(osc string) (float64, bool) {
+// CSI 16 t changed from points to pixels in iTerm2 3.7.11. OSC 1337
+// reports points and scale together in both versions.
+func parseITermCellSize(osc string) image.Point {
 	osc = strings.TrimPrefix(osc, "\x1b]")
 	osc = strings.TrimSuffix(strings.TrimSuffix(osc, "\x1b\\"), "\a")
 	rest, ok := strings.CutPrefix(osc, "1337;ReportCellSize=")
 	if !ok {
-		return 0, false
+		return image.Point{}
 	}
 	parts := strings.Split(rest, ";")
-	if len(parts) < 3 {
-		return 0, false
+	if len(parts) != 3 {
+		return image.Point{}
 	}
-	scale, err := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
-	if err != nil || scale < 1 || scale > 8 {
-		return 0, false
+	height, errH := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+	width, errW := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+	scale, errS := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
+	if errH != nil || errW != nil || errS != nil || !(scale >= 1 && scale <= 8) {
+		return image.Point{}
 	}
-	return scale, true
+	w, h := width*scale, height*scale
+	if !(w >= 1 && w <= maxCellPixels && h >= 1 && h <= maxCellPixels) {
+		return image.Point{}
+	}
+	// Rounding up a fractional cell could spill into the next row or column.
+	return image.Pt(int(w), int(h))
 }
 
 func (c coverCapabilities) cellSize() (int, int) {
-	w, h := 0, 0
+	if c.iTermCell != (image.Point{}) {
+		return c.iTermCell.X, c.iTermCell.Y
+	}
 	if c.cellWidth > 0 && c.cellHeight > 0 {
-		w, h = c.cellWidth, c.cellHeight
-	} else if c.cols > 0 && c.rows > 0 {
-		w, h = c.pixelWidth/c.cols, c.pixelHeight/c.rows
+		return c.cellWidth, c.cellHeight
 	}
-	if c.scale > 1 {
-		w, h = int(float64(w)*c.scale+0.5), int(float64(h)*c.scale+0.5)
+	if c.cols > 0 && c.rows > 0 {
+		return c.pixelWidth / c.cols, c.pixelHeight / c.rows
 	}
-	return w, h
+	return 0, 0
 }
 
 func (c coverCapabilities) protocol() string {
 	w, h := c.cellSize()
-	if w <= 0 || h <= 0 || w > 512 || h > 512 {
+	if w <= 0 || h <= 0 || w > maxCellPixels || h > maxCellPixels {
 		return ""
 	}
 	if c.kitty {
@@ -243,8 +246,8 @@ func (m *coverGraphicsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case uv.PixelSizeEvent:
 		m.caps.pixelWidth, m.caps.pixelHeight = event.Width, event.Height
 	case uv.UnknownOscEvent:
-		if scale, ok := parseITermScale(string(event)); ok {
-			m.caps.scale = scale
+		if cell := parseITermCellSize(string(event)); cell != (image.Point{}) {
+			m.caps.iTermCell = cell
 		}
 	case coverEncodedMsg:
 		m.encoding = false
@@ -258,6 +261,7 @@ func (m *coverGraphicsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		if size, ok := msg.(tea.WindowSizeMsg); ok {
 			m.caps.cols, m.caps.rows = size.Width, size.Height
+			m.caps.iTermCell = image.Point{}
 			m.caps.cellWidth, m.caps.cellHeight = 0, 0
 			m.caps.pixelWidth, m.caps.pixelHeight = 0, 0
 			query = tea.Raw("\x1b[16t\x1b[14t" + iTermCellSizeQuery)
