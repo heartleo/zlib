@@ -23,7 +23,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://zlib.heartleo.dev";
 
 // Shared by all pages: the og:image is the same picture.
-const ZH_OG_IMAGE_ALT = "zlib：Z-Library，无处不在。图中展示了终端搜书界面，涵盖 Web UI、Docker、OPDS、Kindle、微信读书与 AI Agent。";
+const ZH_OG_IMAGE_ALT = "zlib 终端展示弗兰克·赫伯特的作品搜索结果，左侧是《沙丘》的封面，右侧列表高亮选中了《沙丘》。";
 
 // Chinese head copy. These mirror the zh strings already on each page rather
 // than introducing new wording.
