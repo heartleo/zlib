@@ -114,9 +114,13 @@ domains) stay out of the copy.
   in the page: `pages.yml` stamps the latest published release into
   `{{ZLIB_VERSION}}` at deploy time and redeploys when a release is published.
   A local preview shows `vX.Y.Z`.
-- **`og.png`** (1200x630) is a screenshot of a small standalone HTML card;
-  regenerate it by rendering that card again. `og:image` and
-  `twitter:image` point at it by absolute URL, as scrapers require.
+- **`site/og.png`** is a screenshot of [the share card](../scripts/og.html).
+  Open it in Chrome at 1200 × 630 CSS pixels with a device scale factor of 1.
+  Wait for Literata, JetBrains Mono and the cover to load, then capture the
+  viewport as a PNG. Match the cover to the selected search result in the
+  homepage sample data. When replacing the image, bump the URL version in
+  the four English pages, including the homepage JSON-LD screenshot, and
+  update the image descriptions in those pages and `scripts/build-zh.mjs`.
 - **JSON-LD** (`SoftwareApplication`) is checked field by field against the
   README and `go.mod`; update it when platforms or the Go version change.
 

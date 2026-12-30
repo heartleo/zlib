@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-theme="mocha">
+<meta charset="utf-8">
+<title>zlib share preview</title>
+<link rel="stylesheet" href="../site/style.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,72,600;1,72,600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap">
+<style>
+  :root {
+    --card-width: 1200px; --card-height: 630px;
+    --headline: 76px; --cover: 152px; --result: 44px;
+    --terminal: 636px; --type: 20px;
+    --win-bar-h: 40px; --win-radius: 16px;
+  }
+  body {
+    width: var(--card-width); height: var(--card-height);
+    display: grid; grid-template-columns: 1fr var(--terminal);
+    align-items: center; padding: var(--space-2xl);
+  }
+  .brand { font-size: var(--text-3xl); line-height: 1; }
+  .caret { animation: none; }
+  h1 { font-size: var(--headline); margin-block: var(--space-xl) var(--space-lg); }
+  em { color: var(--color-accent); }
+  p { margin: 0; color: var(--color-muted); font-size: var(--text-xl); line-height: 1.5; }
+  address { font: var(--type) var(--font-outlier); color: var(--color-muted); margin-top: var(--space-xl); }
+  .win { background: var(--t-bg); font: 500 var(--type)/1.4 var(--font-term); }
+  .win-bar { padding-inline: var(--space-md); }
+  .content { padding: var(--space-lg); }
+  .query, .keys { display: flex; justify-content: space-between; }
+  .results {
+    display: grid; grid-template-columns: var(--cover) 1fr;
+    gap: var(--space-lg); align-items: center; margin-block: var(--space-lg);
+  }
+  img { width: 100%; height: auto; border-radius: var(--space-2xs); }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  th, td { padding: 0; height: var(--result); }
+  th { color: var(--t-mauve); border-bottom: var(--rule-hair) solid var(--t-rule); }
+  th:first-child, td:first-child { width: 3ch; text-align: center; color: var(--t-muted); }
+  .selected { background: var(--t-surface); }
+  .selected td:first-child { color: var(--t-mauve); }
+  .keys { border-top: var(--rule-hair) solid var(--t-rule); padding-top: var(--space-md); }
+</style>
+<body>
+  <div>
+    <div class="brand">zlib<span class="caret"></span></div>
+    <h1>A CLI for<br><em>Z-Library</em>.</h1>
+    <p>Search books and articles.<br>Send to Kindle or WeRead.</p>
+    <address>zlib.heartleo.dev</address>
+  </div>
+  <div class="win">
+    <div class="win-bar"><span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="content">
+      <div class="query">
+        <span><b class="mauve">Search:</b> frank herbert</span>
+        <span class="muted">Page 1 of 12</span>
+      </div>
+      <div class="results">
+        <img src="../site/covers/115066162.jpg" alt="Dune by Frank Herbert">
+        <table>
+          <thead><tr><th>#</th><th>Title</th><th>Fmt</th></tr></thead>
+          <tbody>
+            <tr class="selected"><td>❯</td><td>Dune</td><td class="green">EPUB</td></tr>
+            <tr><td>2</td><td>Dune Messiah</td><td class="green">EPUB</td></tr>
+            <tr><td>3</td><td>Children of Dune</td><td class="blue">PDF</td></tr>
+            <tr><td>4</td><td>God Emperor of Dune</td><td class="green">EPUB</td></tr>
+            <tr><td>5</td><td>Heretics of Dune</td><td class="yellow">MOBI</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="keys">
+        <span><b class="mauve">↑↓</b> select</span>
+        <span><b class="mauve">↵</b> download</span>
+        <span><b class="mauve">s</b> Kindle</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
