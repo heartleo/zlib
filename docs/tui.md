@@ -212,12 +212,18 @@ Passwords are masked. Invalid field values stay in the editor with an error.
 
 On Search, Favorites, Recommended, Most popular and History lists, `s` sends
 the selected book to Kindle: it downloads to the default directory, then sends
-with the saved Kindle settings, without a directory picker or send confirmation.
+without a directory picker. Multiple devices open a selector before sending.
+Use Space to toggle, Ctrl+A for all or none, Enter to continue and Esc to cancel.
 The shortcut also works in book details. Set the directory in Config / Downloads;
 an unset directory uses the current directory. Missing SMTP passwords open the
 masked password form in the shell. Failed downloads can be retried with `r`;
 failed or uncertain email sends require an explicit resend. Unsupported files
 stay on the saved-file page with an error.
+
+In Config / Kindle, Ctrl+D opens device management. Press a to add, Enter to
+edit, Space to toggle a default or d to delete with confirmation. When a
+[device ID needs repair](kindle.md#repair-a-device-list), the editor offers
+a checkbox to replace it on save.
 
 Config / Search sets default formats from a checklist. Arrow keys move and
 Space toggles a format and Ctrl+A checks every format, or clears them all when

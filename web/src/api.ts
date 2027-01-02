@@ -55,6 +55,13 @@ export type Profile = {
 export const palettes = ["teal", "indigo", "amber", "rose"] as const;
 export type Palette = (typeof palettes)[number];
 
+export type KindleDevice = {
+  id: string;
+  name: string;
+  email: string;
+  default: boolean;
+};
+
 export type Options = {
   Domain: string;
   Folder: string;
@@ -76,6 +83,7 @@ export type Options = {
   Origin: string;
   Kindle: {
     to: string;
+    devices?: KindleDevice[];
     from: string;
     smtp_host: string;
     smtp_port: number;
@@ -87,6 +95,7 @@ export type Settings = {
   proxyEnv: boolean;
   proxySource: "environment" | "custom" | "system";
   kindleEnv?: { ready: boolean; security: string } | null;
+  maxKindleDevices: number;
   deliveryFormats?: Record<"kindle" | "weread", string[]>;
   options: Options;
   version: string;
@@ -284,6 +293,14 @@ export function msg(code: string) {
       "Kindle 配置由服务器管理，请刷新页面。",
     ],
     kindle_settings: ["Configure Kindle delivery first.", "请先配置 Kindle。"],
+    kindle_devices: [
+      "Check your Kindle devices in Settings and select them again.",
+      "请在设置中检查 Kindle 设备并重新选择。",
+    ],
+    kindle_rejected: [
+      "The mail server rejected all selected Kindle addresses.",
+      "邮件服务器拒绝了所有选中的 Kindle 邮箱。",
+    ],
     weread_settings: ["Connect WeRead first.", "请先授权微信读书。"],
     weread_unconfirmed: [
       "WeRead hasn’t confirmed the import. Check your shelf before retrying. Another attempt may count toward your limit.",

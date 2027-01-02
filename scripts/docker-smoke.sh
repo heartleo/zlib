@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 export ZLIB_IMAGE="${1:?usage: sh scripts/docker-smoke.sh IMAGE}" ZLIB_PORT=0
 # Never inherit the operator's proxy or mail settings.
-unset ZLIB_PROXY ZLIB_KINDLE_TO ZLIB_KINDLE_FROM ZLIB_SMTP_HOST ZLIB_SMTP_PORT ZLIB_SMTP_SECURITY ZLIB_SMTP_PWD
+unset ZLIB_PROXY ZLIB_KINDLE_DEVICES ZLIB_KINDLE_TO ZLIB_KINDLE_FROM ZLIB_SMTP_HOST ZLIB_SMTP_PORT ZLIB_SMTP_SECURITY ZLIB_SMTP_PWD
 project="zlib-smoke-$(date +%s)-$$"
 work=$(mktemp -d)
 # A first install should work from a Compose environment file alone.
@@ -110,9 +110,14 @@ check_proxy environment
 grep -q '"Theme":"dark"' "$work/settings"
 # A deliberate system proxy selection survives a restart with ZLIB_PROXY set.
 mutate PUT settings '{"Proxy":"","Options":{"Theme":"dark","Locale":"en","View":"list"}}'
+export ZLIB_KINDLE_TO=""
+export ZLIB_KINDLE_DEVICES='[{"id":"desk","name":"Desk","email":"reader@kindle.com","default":true},{"id":"travel","name":"Travel","email":"test@example.org","default":false}]'
 start --force-recreate
 echo '{"Password":"fixture-admin"}' | login
 get /api/v1/settings >"$work/settings"
+grep -q '"ready":true' "$work/settings"
+grep -q '"id":"desk"' "$work/settings"
+grep -q '"id":"travel"' "$work/settings"
 check_proxy system
 grep -q '"Proxy":false' "$work/settings"
 mutate PUT settings '{"UseProxyEnv":true,"Options":{"Theme":"dark","Locale":"en","View":"list"}}'

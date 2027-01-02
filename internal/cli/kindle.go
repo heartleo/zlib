@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/textproto"
 	"os"
 	"strings"
 	"time"
@@ -47,7 +48,12 @@ var kindleSendCmd = &cobra.Command{
 	Long:  "Send a local file to Kindle. Without a file, open the file picker.",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if isInteractive() {
+		selection := kindleFlags(cmd, "device", "all")
+		jsonOut, _ := cmd.Flags().GetBool("json")
+		if (selection.specified() || jsonOut) && len(args) == 0 {
+			return &usageError{errors.New("a file path is required when using --device, --all or --json")}
+		}
+		if isInteractive() && !selection.specified() && !jsonOut {
 			if len(args) == 0 {
 				return runStandaloneShellCommand("/kindle send")
 			}
@@ -74,38 +80,108 @@ var kindleSendCmd = &cobra.Command{
 			}
 			filePath = selected
 		}
-		_, err := sendDownloadedFileToKindle(filePath, true)
+		plan, err := planKindle(selection)
+		if err == nil {
+			err = plan.sendCLI(filePath, !jsonOut)
+		}
+		if jsonOut {
+			if e := printJSON(plan.result(err)); e != nil {
+				return e
+			}
+		}
 		return err
 	},
 }
 
 func init() {
-	kindleCmd.AddCommand(kindleConfigCmd, kindleSendCmd)
+	kindleSendCmd.Flags().StringArray("device", nil, "Send to a configured device name or ID (repeatable)")
+	kindleSendCmd.Flags().Bool("all", false, "Send to all configured Kindle devices")
+	kindleSendCmd.MarkFlagsMutuallyExclusive("device", "all")
+	kindleSendCmd.Flags().Bool("json", false, "Report delivery as JSON")
+	kindleCmd.AddCommand(kindleConfigCmd, kindleSendCmd, newKindleDevicesCommand())
 }
 
-// sendDownloadedFileToKindle emails filePath to the configured Kindle address
-// and returns that address. With report it shows the spinner on a terminal
-// and prints the outcome on stdout; without it (--json) stdout stays free for
-// the caller's document and progress and errors go to stderr.
-func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
-	cfg, password, err := kindleDeliverySettings()
-	if err != nil {
-		return "", err
-	}
+// Freeze the recipients before a download so later settings edits cannot
+// silently change where the book goes.
+type kindlePlan struct {
+	chooseFrom    *zlib.KindleConfig
+	legacyAddress bool
+	cfg           zlib.KindleConfig
+	password      string
+}
 
+func planKindle(selection kindleSelection) (kindlePlan, error) {
+	return planKindleDelivery(selection, false)
+}
+
+func planKindleDelivery(selection kindleSelection, shortcut bool) (kindlePlan, error) {
+	cfg, err := config.LoadKindleConfig()
+	if err != nil {
+		if os.IsNotExist(err) {
+			return kindlePlan{}, fmt.Errorf("kindle config not found; run: zlib kindle config")
+		}
+		return kindlePlan{}, fmt.Errorf("failed to load kindle config: %w", err)
+	}
+	// Interactive shortcuts must offer all devices, even when only one
+	// is a default. The shell prompts for the password after confirmation.
+	if shortcut && !selection.specified() && len(cfg.Devices) > 1 {
+		return kindlePlan{chooseFrom: &cfg}, nil
+	}
+	password := os.Getenv(kindleSMTPPasswordEnv)
+	if strings.TrimSpace(password) == "" {
+		return kindlePlan{}, fmt.Errorf("kindle smtp password not set; export %s", kindleSMTPPasswordEnv)
+	}
+	selected, err := selection.resolve(cfg)
+	if err != nil {
+		return kindlePlan{}, err
+	}
+	return kindlePlan{cfg: selected, password: password, legacyAddress: cfg.To != ""}, selected.Validate()
+}
+
+func (p kindlePlan) result(err error) *kindleResult {
+	return p.deliveryResult(err, error.Error)
+}
+
+func (p kindlePlan) deliveryResult(err error, formatError func(error) string) *kindleResult {
+	r := &kindleResult{Sent: err == nil}
+	var outcome *zlib.KindleRecipientError
+	var reply *textproto.Error
+	switch {
+	case err == nil:
+		// Older single-address clients use "to". Named sends report names only.
+		if p.legacyAddress {
+			r.To = p.cfg.To
+		}
+		r.Accepted = deviceNames(p.cfg.Devices)
+	case errors.As(err, &outcome):
+		r.Error = formatError(outcome)
+		r.Accepted = deviceNames(outcome.Accepted)
+		r.Rejected = deviceNames(outcome.Rejected)
+		r.Partial = len(r.Accepted) > 0
+	case errors.As(err, &reply):
+		// SMTP replies can echo private addresses, even after RCPT succeeded.
+		r.Error = fmt.Sprintf("Kindle SMTP delivery failed (code %d)", reply.Code)
+	default:
+		r.Error = formatError(err)
+	}
+	return r
+}
+
+func (p kindlePlan) sendCLI(filePath string, report bool) error {
+	cfg, password := p.cfg, p.password
 	// Run the spinner UI on a terminal; send directly otherwise so the
 	// command still works (and exits) when driven by a script or pipe.
 	if report && isInteractive() {
 		result, err := tea.NewProgram(newKindleSendModel(filePath, cfg, password)).Run()
 		if err != nil {
-			return "", err
+			return err
 		}
 		sm := result.(kindleSendModel)
 		if sm.checked {
 			fmt.Fprintln(os.Stderr, kindleCheckPassed)
 		}
 		if sm.err != nil {
-			return "", sm.err
+			return sm.err
 		}
 	} else {
 		ctx := context.Background()
@@ -115,23 +191,23 @@ func sendDownloadedFileToKindle(filePath string, report bool) (string, error) {
 		}
 		delivery, err := zlib.PrepareKindleDelivery(ctx, filePath, cfg, password)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if check {
 			fmt.Fprintln(os.Stderr, kindleCheckPassed)
 		}
 		lipgloss.Fprintln(os.Stderr, kindleSending)
 		if err := delivery.Send(ctx); err != nil {
-			return "", err
+			return err
 		}
 	}
 
 	if report {
 		lipgloss.Fprintln(os.Stdout)
-		lipgloss.Fprintf(os.Stdout, "%s Email sent to Kindle address: %s\n", colorGreen(symbolSuccess), colorCyan(cfg.To))
+		lipgloss.Fprintf(os.Stdout, "%s SMTP accepted for %s\n", colorGreen(symbolSuccess), colorCyan(strings.Join(deviceNames(cfg.Devices), ", ")))
 		lipgloss.Fprintf(os.Stdout, "%s Final delivery depends on Amazon approval and file compatibility.\n", colorFaint(symbolInfo))
 	}
-	return cfg.To, nil
+	return nil
 }
 
 const (
@@ -139,34 +215,6 @@ const (
 	kindleCheckPassed = "EPUB content check passed"
 	kindleSending     = "Sending to Kindle..."
 )
-
-func kindleDeliverySettings() (zlib.KindleConfig, string, error) {
-	cfg, err := config.LoadKindleConfig()
-	if err != nil {
-		if os.IsNotExist(err) {
-			return cfg, "", fmt.Errorf("kindle config not found; run: zlib kindle config")
-		}
-		return cfg, "", fmt.Errorf("failed to load kindle config: %w", err)
-	}
-	password := os.Getenv(kindleSMTPPasswordEnv)
-	if strings.TrimSpace(password) == "" {
-		return cfg, "", fmt.Errorf("kindle smtp password not set; export %s", kindleSMTPPasswordEnv)
-	}
-	return cfg, password, nil
-}
-
-// sendFileToKindlePlain sends filePath via SMTP without writing to stdout or
-// stderr, keeping stdio clean for MCP JSON-RPC frames.
-func sendFileToKindlePlain(ctx context.Context, filePath string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	cfg, password, err := kindleDeliverySettings()
-	if err != nil {
-		return "", err
-	}
-	return cfg.To, zlib.SendToKindleContext(ctx, filePath, cfg, password)
-}
 
 // — Kindle attachment check and SMTP send —
 

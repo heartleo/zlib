@@ -168,6 +168,8 @@ func init() {
 	historyCmd.MarkFlagsMutuallyExclusive("delete", "page")
 	historyCmd.MarkFlagsMutuallyExclusive("delete", "format")
 	historyCmd.MarkFlagsMutuallyExclusive("delete", "send-to-kindle")
+	historyCmd.MarkFlagsMutuallyExclusive("delete", "kindle-device")
+	historyCmd.MarkFlagsMutuallyExclusive("delete", "kindle-all")
 	historyCmd.MarkFlagsMutuallyExclusive("delete", "send-to-weread")
 	rootCmd.AddCommand(historyCmd)
 }

@@ -67,7 +67,10 @@ the flag, zlib uses `ZLIB_DOWNLOAD_DIR`, then the current directory. See
 [download settings](configuration.md#download-settings) to save a default.
 
 Press `Ctrl+C` to cancel a download; the CLI removes the incomplete file.
-After [Kindle setup](kindle.md), add `--send-to-kindle` to send the downloaded file.
+After [Kindle setup](kindle.md), add `--send-to-kindle` for the default devices.
+Use `--kindle-device <name-or-id>` repeatedly or `--kindle-all` to override them.
+On [partial delivery](kindle.md#partial-delivery), exit 5 preserves the saved file
+and the JSON `kindle` object identifies accepted and rejected devices.
 After [WeRead login](weread.md), add `--send-to-weread` to import it into WeRead.
 
 Without a terminal, `download` prints `Downloading:` and a progress line per 10%

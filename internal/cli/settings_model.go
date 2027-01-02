@@ -125,6 +125,8 @@ type settingsModel struct {
 	store          settingsStore
 	values         []settingValue
 	kindle         zlib.KindleConfig
+	kindleErr      error
+	devices        kindleDeviceManager
 	page           string
 	cursor         int
 	width, height  int
@@ -190,9 +192,14 @@ func newSettingsModel(ctx context.Context, store settingsStore, page string) (se
 	if err != nil {
 		return settingsModel{}, err
 	}
-	kindle, err := config.LoadKindleConfigFrom(store.kindle)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return settingsModel{}, err
+	kindle, kindleErr := config.LoadKindleDraftFrom(store.kindle)
+	if errors.Is(kindleErr, os.ErrNotExist) {
+		kindleErr = nil
+	}
+	// Keep unrelated settings and the login domain picker available even
+	// when the Kindle file cannot be decoded. Never overwrite that file.
+	if kindleErr != nil && page == "kindle" {
+		return settingsModel{}, kindleErr
 	}
 	values = append(values, kindleSettingValues(kindle)...)
 	wereadCreds, wereadValues := wereadAccount()
@@ -208,7 +215,7 @@ func newSettingsModel(ctx context.Context, store settingsStore, page string) (se
 	styles.Blurred.Text = lipgloss.NewStyle().Foreground(currentTheme.Muted)
 	styles.Cursor.Color = currentTheme.Accent
 	input.SetStyles(styles)
-	m := settingsModel{store: store, values: values, kindle: kindle, wereadCreds: wereadCreds, page: page, input: input, ctx: ctx, width: 80, height: 24}
+	m := settingsModel{store: store, values: values, kindle: kindle, kindleErr: kindleErr, wereadCreds: wereadCreds, page: page, input: input, ctx: ctx, width: 80, height: 24}
 	if page == "domain" {
 		m.domains = m.domainCandidates()
 		m.cursor = m.currentDomainIndex()
@@ -224,6 +231,11 @@ func kindleSettingValues(cfg zlib.KindleConfig) []settingValue {
 		{Key: kindlePortKey, Saved: strconv.Itoa(cfg.SMTPPort)},
 		{Key: kindleSecurityKey, Saved: cfg.SMTPSecurity},
 		{Key: kindleCheckKey, Value: strconv.FormatBool(cfg.CheckContent)},
+	}
+	if len(cfg.Devices) > 0 {
+		if selected, err := cfg.SelectDevices(nil); err == nil {
+			values[0].Value, values[0].Saved = selected.To, selected.To
+		}
 	}
 	if cfg.CheckContent {
 		values[5].Saved = "true"
@@ -280,6 +292,17 @@ func (m settingsModel) value(key string) settingValue {
 	}
 	return settingValue{Key: key}
 }
+
+// Keep one focusable error row in place of the unreadable Kindle fields.
+// Rendering and keyboard navigation must agree on the following rows.
+func (m settingsModel) listKeys() []string {
+	keys := settingsPageKeys(m.page)
+	if m.page == "home" && m.kindleErr != nil {
+		return slices.DeleteFunc(keys, func(key string) bool { return key != kindleToKey && isKindleSetting(key) })
+	}
+	return keys
+}
+
 func (m settingsModel) rows() []string {
 	switch m.page {
 	case "domain":
@@ -289,7 +312,7 @@ func (m settingsModel) rows() []string {
 	case "weread-account":
 		return m.wereadAccountActions()
 	}
-	keys := settingsPageKeys(m.page)
+	keys := m.listKeys()
 	labels := make([]string, len(keys))
 	for i, key := range keys {
 		labels[i] = settingLabels[key]
@@ -311,9 +334,16 @@ func (m *settingsModel) reload() error {
 }
 
 func (m *settingsModel) edit(key string) tea.Cmd {
+	if isKindleSetting(key) && m.kindleBlocked() {
+		return nil
+	}
 	m.returnPage = m.page
 	m.returnCursor = m.cursor
 	m.key = key
+	if key == kindleToKey && len(m.kindle.Devices) != 0 {
+		m.openKindleDevices()
+		return nil
+	}
 	if key == kindleCheckKey {
 		m.saveKindle(strconv.FormatBool(!m.kindle.CheckContent))
 		return nil
@@ -388,7 +418,7 @@ func (m *settingsModel) back() {
 			m.page = "network"
 		}
 		m.cursor = m.returnCursor
-	case "edit", "formats", "sources", "choice":
+	case "edit", "formats", "sources", "choice", "kindle-devices":
 		m.page = m.returnPage
 		if m.page == "" {
 			m.page = "home"
@@ -545,6 +575,21 @@ func (m *settingsModel) saveKindle(value string) {
 		}
 		cfg.SMTPSecurity = value
 	}
+	m.persistKindle(cfg)
+}
+
+func (m *settingsModel) kindleBlocked() bool {
+	if m.kindleErr == nil {
+		return false
+	}
+	m.message = "Fix kindle.json and reopen settings."
+	return true
+}
+
+func (m *settingsModel) persistKindle(cfg zlib.KindleConfig) bool {
+	if m.kindleBlocked() {
+		return false
+	}
 	if cfg.SMTPHost == "" {
 		cfg.SMTPHost = defaultKindleSMTPHost
 	}
@@ -552,19 +597,20 @@ func (m *settingsModel) saveKindle(value string) {
 		cfg.SMTPPort = defaultKindleSMTPPort
 	}
 	if err := config.SaveKindleConfigTo(m.store.kindle, cfg); err != nil {
-		m.message = "Could not save: " + err.Error()
-		return
+		m.message = "Could not save: " + bookCell(err.Error())
+		return false
 	}
 	m.kindle = cfg
 	if err := m.reload(); err != nil {
 		m.message = "Saved; could not reload settings: " + err.Error()
-		return
+		return true
 	}
 	m.fromChoice = false // a saved value leaves the choice page too
-	if m.key != kindleCheckKey {
+	if m.key != kindleCheckKey && m.page != "kindle-devices" {
 		m.back()
 	}
 	m.message = "Saved"
+	return true
 }
 
 func (m *settingsModel) browse(path string) {
@@ -594,6 +640,9 @@ func (m *settingsModel) browse(path string) {
 }
 
 func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.page == "kindle-devices" {
+		return m.updateKindleDevices(msg)
+	}
 	if m.page == "weread-login" && m.wereadLogin != nil {
 		return m.updateWeReadLogin(msg)
 	}
@@ -835,6 +884,10 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, cmd
 		}
+		if k == "ctrl+d" && (m.page == "home" || m.page == "kindle") {
+			m.openKindleDevices()
+			return m, nil
+		}
 		if k == "q" {
 			if m.cancel != nil {
 				m.cancel()
@@ -872,7 +925,7 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			switch m.page {
 			case "home", "network", "download", "search", "kindle", "weread", "metadata":
-				keys := settingsPageKeys(m.page)
+				keys := m.listKeys()
 				if m.cursor >= len(keys) {
 					return m, nil
 				}
@@ -916,7 +969,7 @@ func (m settingsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m settingsModel) settingRows(width, available int) []string {
-	keys := settingsPageKeys(m.page)
+	keys := m.listKeys()
 	labelWidth := min(18, max(12, width-14))
 	valueWidth := max(1, width-labelWidth-4)
 	section := lipgloss.NewStyle().Foreground(currentTheme.Accent).Bold(true)
@@ -933,6 +986,16 @@ func (m settingsModel) settingRows(width, available int) []string {
 			}
 			lines = append(lines, section.Render("  "+group))
 		}
+		if i == m.cursor {
+			selected = len(lines)
+		}
+		if key == kindleToKey && m.kindleErr != nil {
+			palette := currentTheme
+			palette.Title = palette.Error
+			row := "Check kindle.json: " + bookCell(m.kindleErr.Error())
+			lines = append(lines, styledListRow(row, i == m.cursor, width, palette))
+			continue
+		}
 		label := settingLabels[key]
 		v := m.value(key)
 		value := displaySetting(v.Key, v.Value)
@@ -943,14 +1006,14 @@ func (m settingsModel) settingRows(width, available int) []string {
 				value = "Automatic"
 			}
 		}
+		if key == kindleToKey && len(m.kindle.Devices) > 0 {
+			label, value = "Kindle devices", kindleNameList(m.kindle.Devices)
+		}
 		name := ansi.Truncate(label, labelWidth, "…")
 		row := name + strings.Repeat(" ", max(0, labelWidth-ansi.StringWidth(name))+2)
 		row += ansi.Truncate(value, valueWidth, "…")
 		if key == kindleCheckKey {
 			row = ansi.Truncate(checkboxMark(m.kindle.CheckContent)+" "+label, max(1, width-2), "…")
-		}
-		if i == m.cursor {
-			selected = len(lines)
 		}
 		lines = append(lines, styledListRow(row, i == m.cursor, width, currentTheme))
 	}
@@ -962,7 +1025,7 @@ func (m settingsModel) settingRows(width, available int) []string {
 }
 
 func (m settingsModel) selectedSetting() settingValue {
-	keys := settingsPageKeys(m.page)
+	keys := m.listKeys()
 	if m.cursor >= 0 && m.cursor < len(keys) {
 		return m.value(keys[m.cursor])
 	}
@@ -978,12 +1041,18 @@ func (m settingsModel) settingsListView(width, height int, title string) tea.Vie
 	helpModel.Styles.ShortKey = lipgloss.NewStyle().Foreground(currentTheme.Accent)
 	helpModel.Styles.ShortDesc = lipgloss.NewStyle().Foreground(currentTheme.Muted)
 	enter := "edit"
-	if key := m.selectedSetting().Key; key == wereadAccountKey || key == zlib.EnvDomain {
+	if key := m.selectedSetting().Key; key == kindleToKey && m.kindleErr != nil {
+		enter = "help"
+	} else if key == wereadAccountKey || key == zlib.EnvDomain || (key == kindleToKey && len(m.kindle.Devices) > 0) {
 		enter = "open"
 	} else if key == kindleCheckKey {
 		enter = "toggle"
 	}
-	footer := helpModel.ShortHelpView([]keys.Binding{uiKey("esc", "back"), uiKey("enter", enter), uiKey("↑/↓", "select")})
+	bindings := []keys.Binding{uiKey("esc", "back"), uiKey("enter", enter)}
+	if m.page == "kindle" || m.page == "home" {
+		bindings = append(bindings, uiKey("ctrl+d", "Kindle devices"))
+	}
+	footer := helpModel.ShortHelpView(append(bindings, uiKey("↑/↓", "select")))
 	lines := []string{lipgloss.NewStyle().Foreground(currentTheme.Accent).Bold(true).Render(title), ""}
 	reserved := 1
 	if m.message != "" || m.selectedSetting().Override != "" {
@@ -1022,6 +1091,9 @@ func settingsCompactView(width, height int, title, subtitle string, lines []stri
 
 func (m settingsModel) View() tea.View {
 	w, h := max(1, m.width), max(1, m.height)
+	if m.page == "kindle-devices" {
+		return m.kindleDevicesView(w, h)
+	}
 	if m.page == "formats" {
 		return m.formatsView(w, h)
 	}

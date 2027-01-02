@@ -10,9 +10,11 @@ import (
 	"errors"
 	"net"
 	"net/http/httptest"
+	"net/mail"
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -24,7 +26,9 @@ import (
 type smtpSession struct {
 	verbs       []string
 	authOverTLS bool
-	from, to    string
+	authCommand string
+	from        string
+	to          []string
 	data        string
 }
 
@@ -35,6 +39,7 @@ type fakeSMTP struct {
 	port     int
 	sessions chan smtpSession
 	accepted chan struct{}
+	replies  smtpReplies
 	stallAt  string
 	stalled  chan struct{}
 	resume   chan struct{}
@@ -72,6 +77,17 @@ func startFakeSMTP(t *testing.T, tlsConfig *tls.Config, implicitTLS, offerSTARTT
 
 func startFakeSMTPWithStall(t *testing.T, tlsConfig *tls.Config, implicitTLS, offerSTARTTLS bool, stallAt string) *fakeSMTP {
 	t.Helper()
+	return startScriptedSMTP(t, tlsConfig, implicitTLS, offerSTARTTLS, stallAt, smtpReplies{})
+}
+
+type smtpReplies struct {
+	rcpt       []int
+	rejectData bool
+}
+
+func startScriptedSMTP(t *testing.T, tlsConfig *tls.Config, implicitTLS, offerSTARTTLS bool, stallAt string, replies smtpReplies) *fakeSMTP {
+	t.Helper()
+	t.Setenv(EnvProxy, "")
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +97,7 @@ func startFakeSMTPWithStall(t *testing.T, tlsConfig *tls.Config, implicitTLS, of
 		sessions: make(chan smtpSession, 1),
 		accepted: make(chan struct{}),
 		stallAt:  stallAt,
+		replies:  replies,
 		stalled:  make(chan struct{}),
 		resume:   make(chan struct{}),
 	}
@@ -162,13 +179,18 @@ func (f *fakeSMTP) serve(conn net.Conn, tlsConfig *tls.Config, overTLS, offerSTA
 			overTLS = true
 		case "AUTH":
 			s.authOverTLS = overTLS
+			s.authCommand = line
 			_ = tp.PrintfLine("235 ok")
 		case "MAIL":
 			s.from = line
 			_ = tp.PrintfLine("250 ok")
 		case "RCPT":
-			s.to = line
-			_ = tp.PrintfLine("250 ok")
+			s.to = append(s.to, line)
+			code := 250
+			if len(s.to) <= len(f.replies.rcpt) {
+				code = f.replies.rcpt[len(s.to)-1]
+			}
+			_ = tp.PrintfLine("%d fixture reply", code)
 		case "DATA":
 			_ = tp.PrintfLine("354 go")
 			if f.stallAt == "upload" {
@@ -182,6 +204,10 @@ func (f *fakeSMTP) serve(conn net.Conn, tlsConfig *tls.Config, overTLS, offerSTA
 				return
 			}
 			s.data = string(data)
+			if f.replies.rejectData {
+				_ = tp.PrintfLine("554 message rejected for office@example.com")
+				continue
+			}
 			_ = tp.PrintfLine("250 queued")
 		case "QUIT":
 			if f.dropQuit.Load() {
@@ -243,7 +269,7 @@ func TestSendToKindleOverImplicitTLS(t *testing.T) {
 	if !s.authOverTLS {
 		t.Fatal("credentials were sent before TLS")
 	}
-	if !strings.Contains(s.from, "sender@example.com") || !strings.Contains(s.to, "reader@kindle.com") {
+	if !strings.Contains(s.from, "sender@example.com") || !slices.Equal(s.to, []string{"RCPT TO:<reader@kindle.com>"}) {
 		t.Fatalf("envelope = %q / %q", s.from, s.to)
 	}
 	if !strings.Contains(s.data, `filename="book.epub"`) {
@@ -346,7 +372,7 @@ func TestSendToKindleContextPreCancelledNeverDials(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, ErrSMTPSend) {
 		t.Fatalf("SendToKindleContext() error = %v, want context.Canceled and ErrSMTPSend", err)
 	}
-	if err := sendMailContext(ctx, "127.0.0.1", f.port, false, nil, "", "", nil); !errors.Is(err, context.Canceled) {
+	if err := sendMailContext(ctx, kindleTestConfig(f.port, ""), nil, nil, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("sendMailContext() error = %v, want context.Canceled", err)
 	}
 	select {
@@ -575,5 +601,139 @@ func TestKindleRejectsBrokenEPUBBeforeSMTP(t *testing.T) {
 	case <-f.accepted:
 		t.Fatal("blocked book reached SMTP")
 	default:
+	}
+}
+
+// Exercise every refusal pattern for three selected devices. A transient and
+// a permanent refusal both permit the rest of the envelope to proceed.
+func TestKindleRecipientOutcomes(t *testing.T) {
+	for mask := range 8 {
+		t.Run(strconv.Itoa(mask), func(t *testing.T) {
+			cfg := kindleDevicesConfig(465)
+			var accepted, rejected []KindleDevice
+			var rcpt []string
+			var replies smtpReplies
+			for i, d := range cfg.Devices {
+				rcpt = append(rcpt, "RCPT TO:<"+d.Email+">")
+				code := 250
+				if mask&(1<<i) != 0 {
+					rejected = append(rejected, d)
+					code = 550
+					if i == 1 {
+						code = 450
+					}
+				} else {
+					accepted = append(accepted, d)
+				}
+				replies.rcpt = append(replies.rcpt, code)
+			}
+			f := startScriptedSMTP(t, smtpTestTLS(t), true, false, "", replies)
+			f.dropQuit.Store(true)
+			cfg.SMTPPort = f.port
+			selected, err := cfg.SelectDevices([]string{"d3", "d2", "d1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			delivery, err := PrepareKindleDelivery(t.Context(), kindleTestFile(t), selected, "fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected.Devices[0].Email = "changed@example.com"
+			err = delivery.Send(t.Context())
+			if len(rejected) == 0 {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				var outcome *KindleRecipientError
+				if !errors.Is(err, ErrSMTPSend) || !errors.As(err, &outcome) || !slices.Equal(outcome.Accepted, accepted) || !slices.Equal(outcome.Rejected, rejected) {
+					t.Fatalf("unexpected outcome: %v (%+v)", err, outcome)
+				}
+				if strings.Contains(err.Error(), "fixture reply") || strings.Contains(err.Error(), "@") {
+					t.Fatalf("raw recipient response leaked: %v", err)
+				}
+				for _, d := range cfg.Devices {
+					if !strings.Contains(err.Error(), d.Name) {
+						t.Fatalf("missing %q in %v", d.Name, err)
+					}
+				}
+			}
+			s := <-f.sessions
+			wantVerbs := []string{"EHLO", "AUTH", "MAIL", "RCPT", "RCPT", "RCPT"}
+			if len(accepted) > 0 {
+				wantVerbs = append(wantVerbs, "DATA")
+			}
+			wantVerbs = append(wantVerbs, "QUIT")
+			if !s.authOverTLS || !slices.Equal(s.to, rcpt) || !slices.Equal(s.verbs, wantVerbs) {
+				t.Fatalf("SMTP session: %v, %v", s.to, s.verbs)
+			}
+			if len(accepted) == 0 {
+				if s.data != "" {
+					t.Fatal("message sent despite every RCPT failing")
+				}
+				return
+			}
+			message, err := mail.ReadMessage(strings.NewReader(s.data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(message.Header["To"]) != 1 || message.Header.Get("To") != kindleAddresses(accepted) || strings.Count(s.data, "Content-Disposition: attachment;") != 1 {
+				t.Fatalf("unexpected message: %q", s.data)
+			}
+		})
+	}
+}
+
+func TestKindleDataFailureDoesNotClaimPartialSuccess(t *testing.T) {
+	f := startScriptedSMTP(t, smtpTestTLS(t), true, false, "", smtpReplies{rcpt: []int{550, 250}, rejectData: true})
+	err := SendToKindle(kindleTestFile(t), kindleDevicesConfig(f.port), "fixture")
+	var outcome *KindleRecipientError
+	var response *textproto.Error
+	if !errors.Is(err, ErrSMTPSend) || errors.As(err, &outcome) || !errors.As(err, &response) || response.Code != 554 {
+		t.Fatalf("expected DATA failure only: %v", err)
+	}
+	if strings.Contains(err.Error(), "@") || strings.Contains(response.Msg, "@") || !strings.Contains(err.Error(), "554") {
+		t.Fatal("DATA error must preserve the SMTP code without exposing a recipient address")
+	}
+	s := <-f.sessions
+	if s.data == "" || !slices.Equal(s.to, []string{"RCPT TO:<paper@example.com>", "RCPT TO:<office@example.com>"}) {
+		t.Fatalf("wrong default envelope: %v, %v", s.to, s.verbs)
+	}
+}
+
+func TestKindleDefaultHeaderOverSTARTTLS(t *testing.T) {
+	f := startFakeSMTP(t, smtpTestTLS(t), false, true)
+	cfg := kindleDevicesConfig(f.port)
+	cfg.SMTPSecurity = SMTPSecuritySTARTTLS
+	cfg.Devices[0].Email = strings.Repeat("p", 60) + "@example.com"
+	if err := SendToKindle(kindleTestFile(t), cfg, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	s := <-f.sessions
+	if !s.authOverTLS || len(s.to) != 2 || strings.Contains(s.data, cfg.Devices[1].Email) {
+		t.Fatalf("unexpected default delivery: %v, %v", s.verbs, s.to)
+	}
+	message, err := mail.ReadMessage(strings.NewReader(s.data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message.Header.Get("To"); got != cfg.Devices[0].Email+", "+cfg.Devices[2].Email {
+		t.Fatalf("folded To header: %q", got)
+	}
+}
+
+func TestKindleServiceShutdownDuringRecipients(t *testing.T) {
+	f := startScriptedSMTP(t, smtpTestTLS(t), true, false, "", smtpReplies{rcpt: []int{250, 421}})
+	err := SendToKindle(kindleTestFile(t), kindleDevicesConfig(f.port), "fixture")
+	var outcome *KindleRecipientError
+	var response *textproto.Error
+	if !errors.Is(err, ErrSMTPSend) || errors.As(err, &outcome) || !errors.As(err, &response) || response.Code != 421 {
+		t.Fatalf("expected shutdown, got %v", err)
+	}
+	if strings.Contains(err.Error(), "fixture reply") || !strings.Contains(err.Error(), "421") {
+		t.Fatal("shutdown error must preserve the SMTP code without quoting the server")
+	}
+	if s := <-f.sessions; slices.Contains(s.verbs, "DATA") {
+		t.Fatal("sent DATA after service shutdown")
 	}
 }

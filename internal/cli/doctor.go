@@ -116,23 +116,10 @@ func availableDomains(results []zlib.DomainCheck) []zlib.DomainCheck {
 }
 
 func validateDoctorProxy(rawURL string) (string, error) {
-	rawURL = strings.TrimSpace(rawURL)
-	if rawURL == "" {
-		return "", nil
+	if _, err := zlib.ParseProxyURL(rawURL); err != nil {
+		return "", err
 	}
-	proxyURL, err := url.ParseRequestURI(rawURL)
-	if err != nil || proxyURL.Host == "" {
-		return "", fmt.Errorf("invalid proxy URL")
-	}
-	switch strings.ToLower(proxyURL.Scheme) {
-	case "http", "https", "socks5", "socks5h":
-	default:
-		return "", fmt.Errorf("unsupported proxy scheme %q", proxyURL.Scheme)
-	}
-	if proxyURL.Path != "" && proxyURL.Path != "/" || proxyURL.RawQuery != "" || proxyURL.Fragment != "" {
-		return "", fmt.Errorf("proxy URL must not contain a path, query, or fragment")
-	}
-	return rawURL, nil
+	return strings.TrimSpace(rawURL), nil
 }
 
 func init() {

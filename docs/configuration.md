@@ -107,7 +107,7 @@ For Kindle, Reset clears an address or restores the default SMTP host or port.
   it. The key is sent only to Google, in a request header, never in a URL.
 
 Network, download, search and metadata changes are saved to `~/.config/zlib/.env`, preserving unrelated settings.
-Kindle address and SMTP server settings are saved to `~/.config/zlib/kindle.json`.
+[Kindle devices](kindle.md#manage-devices) and SMTP settings are saved to `~/.config/zlib/kindle.json`.
 The UI reports when process or working-directory settings override a saved
 network or download value. It does not change login cookies. If the SMTP password
 is missing when you send to Kindle in the TUI, a masked form saves it to the
@@ -126,7 +126,7 @@ zlib config network proxy --json
 | --- | --- | --- |
 | `ZLIB_DOMAIN` | EAPI domain | Saved session domain for authenticated commands |
 | `ZLIB_SERVE_PORT` | Local port for [`zlib serve`](web.md#start-without-docker). Set `0` for a free port. An explicit `--port` or `--addr` takes precedence. | `18766` |
-| `ZLIB_PROXY` | HTTP, HTTPS or SOCKS proxy URL for Z-Library, and for online metadata lookups and cover downloads (`zlib meta --fetch`, `/meta`) | Standard `HTTP_PROXY` / `HTTPS_PROXY` environment settings |
+| `ZLIB_PROXY` | HTTP, HTTPS, SOCKS5 or SOCKS5H proxy for Z-Library, metadata, covers and [Kindle SMTP](kindle.md#smtp-proxy) | Direct for SMTP, standard `HTTP_PROXY` / `HTTPS_PROXY` settings for HTTP requests |
 | `ZLIB_DOWNLOAD_DIR` | Download destination when `--dir` is omitted | Current directory |
 | `ZLIB_SEARCH_EXTENSIONS` | Default TUI and CLI book search extensions, separated by commas | Unset (any format) |
 | `ZLIB_DOWNLOAD_RETRIES` | Retries for interrupted downloads and HTTP 502/503/504 | `3` |
@@ -237,7 +237,7 @@ These files live under `~/.config/zlib/`:
 | `.env` | Environment settings and any secrets you add |
 | `session.json` | Login cookies and domain |
 | `config.json` | Theme and last successful login email |
-| `kindle.json` | Kindle recipient, sender and SMTP server settings |
+| `kindle.json` | Kindle devices, sender and SMTP server settings |
 | `weread.json` | WeRead web session cookies and nickname from `zlib weread login` |
 
 Login does not save your password. Session cookies provide account access, so

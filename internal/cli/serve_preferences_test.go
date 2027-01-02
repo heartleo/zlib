@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -67,11 +68,11 @@ func TestWebPatchTheme(t *testing.T) {
 	checkSettings := func() {
 		t.Helper()
 		var got struct{ Options webOptions }
-		if err := json.Unmarshal([]byte(call("GET", "settings", "", 200)), &got); err != nil || got.Options != want.webOptions {
+		if err := json.Unmarshal([]byte(call("GET", "settings", "", 200)), &got); err != nil || !reflect.DeepEqual(got.Options, want.webOptions) {
 			t.Fatalf("unexpected active settings, expected theme %s", want.Theme)
 		}
 		var saved webPreferences
-		if err := config.ReadWeb("preferences", &saved); err != nil || saved != want {
+		if err := config.ReadWeb("preferences", &saved); err != nil || !reflect.DeepEqual(saved, want) {
 			t.Fatalf("unexpected saved settings, expected theme %s", want.Theme)
 		}
 	}
@@ -205,7 +206,7 @@ func TestWebSearchAndFolderPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := b.snapshot().webOptions
-	if got != a.snapshot().webOptions || got.FromYear != 1990 || got.ToYear != 2025 || got.PageSize != 36 {
+	if !reflect.DeepEqual(got, a.snapshot().webOptions) || got.FromYear != 1990 || got.ToYear != 2025 || got.PageSize != 36 {
 		t.Error("saved options changed on restart")
 	}
 }

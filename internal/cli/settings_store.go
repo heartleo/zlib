@@ -44,7 +44,7 @@ var settingsEnvironment map[string]string
 // Google Books key alias and the Kindle delivery environment.
 func settingEnvNames() []string {
 	return append(slices.Clone(settingKeys), googleBooksKeyAliasEnv, kindleSMTPPasswordEnv,
-		"ZLIB_KINDLE_TO", "ZLIB_KINDLE_FROM", "ZLIB_SMTP_HOST", "ZLIB_SMTP_PORT", "ZLIB_SMTP_SECURITY")
+		"ZLIB_KINDLE_TO", "ZLIB_KINDLE_DEVICES", "ZLIB_KINDLE_FROM", "ZLIB_SMTP_HOST", "ZLIB_SMTP_PORT", "ZLIB_SMTP_SECURITY")
 }
 
 func captureSettingsEnvironment() {

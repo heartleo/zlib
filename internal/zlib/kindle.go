@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,11 +25,13 @@ import (
 )
 
 type KindleConfig struct {
-	CheckContent bool   `json:"check_content,omitempty"`
-	To           string `json:"to"`
-	From         string `json:"from"`
-	SMTPHost     string `json:"smtp_host"`
-	SMTPPort     int    `json:"smtp_port"`
+	CheckContent bool           `json:"check_content,omitempty"`
+	To           string         `json:"to"`
+	Devices      []KindleDevice `json:"devices,omitempty"`
+	selected     bool           // Only SelectDevices may populate both To and Devices.
+	From         string         `json:"from"`
+	SMTPHost     string         `json:"smtp_host"`
+	SMTPPort     int            `json:"smtp_port"`
 	// SMTPSecurity is SMTPSecurityTLS or SMTPSecuritySTARTTLS. Empty picks the
 	// port's standard mode; see Security.
 	SMTPSecurity string `json:"smtp_security,omitempty"`
@@ -67,13 +70,24 @@ func (c KindleConfig) Security() string {
 }
 
 func (c KindleConfig) Validate() error {
-	if strings.TrimSpace(c.To) == "" {
+	devices, err := c.DeviceList()
+	if err != nil {
+		return err
+	}
+	if len(devices) == 0 {
 		return fmt.Errorf("kindle to address is required")
 	}
+	return c.validateSMTP()
+}
+
+func (c KindleConfig) validateSMTP() error {
 	if strings.TrimSpace(c.From) == "" {
 		return fmt.Errorf("kindle from address is required")
 	}
-	if strings.TrimSpace(c.SMTPHost) == "" {
+	if !kindleMailbox(c.From) {
+		return errors.New("kindle from address must be one valid email address")
+	}
+	if !safeKindleField(c.SMTPHost) || strings.TrimSpace(c.SMTPHost) == "" {
 		return fmt.Errorf("kindle smtp host is required")
 	}
 	if c.SMTPPort <= 0 {
@@ -99,7 +113,8 @@ func SendToKindleContext(ctx context.Context, filePath string, cfg KindleConfig,
 	return delivery.Send(ctx)
 }
 
-// KindleDelivery holds the exact message prepared from the inspected bytes.
+// KindleDelivery holds the inspected attachment and selected envelope. The
+// final To header depends on which recipients the SMTP server accepts.
 type KindleDelivery struct {
 	cfg     KindleConfig
 	auth    smtp.Auth
@@ -112,7 +127,11 @@ func PrepareKindleDelivery(ctx context.Context, filePath string, cfg KindleConfi
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSMTPSend, err)
 	}
-	if err := cfg.Validate(); err != nil {
+	cfg, err := cfg.SelectDevices(nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.validateSMTP(); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(smtpPassword) == "" {
@@ -148,13 +167,26 @@ func PrepareKindleDelivery(ctx context.Context, filePath string, cfg KindleConfi
 
 // Send submits the prepared message without reopening the attachment.
 func (d *KindleDelivery) Send(ctx context.Context) error {
+	return d.SendVia(ctx, os.Getenv(EnvProxy))
+}
+
+// SendVia uses a resolved proxy setting, including an explicit empty value
+// when the Web user has opted out of the deployment proxy.
+func (d *KindleDelivery) SendVia(ctx context.Context, proxyURL string) error {
 	cfg := d.cfg
 	security := cfg.Security()
-	if err := sendMailContext(ctx, cfg.SMTPHost, cfg.SMTPPort, security == SMTPSecurityTLS, d.auth, cfg.From, cfg.To, d.message); err != nil {
+	if err := sendMailContext(ctx, cfg, d.auth, d.message, proxyURL); err != nil {
 		addr := net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(cfg.SMTPPort))
 		return fmt.Errorf("%w: %s (smtp_security %s): %w%s", ErrSMTPSend, addr, security, err, smtpModeHint(security, err))
 	}
 	return nil
+}
+
+// IsSMTPDialError reports whether an SMTP attempt failed before TCP connected.
+// A timeout after connecting can leave delivery uncertain.
+func IsSMTPDialError(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // smtpModeHint suggests the other security mode when the failure looks like a
@@ -162,7 +194,7 @@ func (d *KindleDelivery) Send(ctx context.Context) error {
 // timeout or EOF, and a TLS client talking to a plain server reads a record
 // that is not a TLS handshake.
 func smtpModeHint(security string, err error) string {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if IsSMTPDialError(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return ""
 	}
 	var netErr net.Error
@@ -191,28 +223,32 @@ var (
 	smtpRootCAs *x509.CertPool
 )
 
-// sendMail delivers msg like smtp.SendMail, but also speaks implicit TLS,
+// sendMailContext delivers msg like smtp.SendMail, but also speaks implicit TLS,
 // requires TLS before AUTH, MAIL or DATA, and bounds every network step with a
 // timeout. net/smtp.SendMail only supports STARTTLS, silently continues in
 // plain text when the server does not offer it, and has no timeouts, so an
 // implicit-TLS server left it waiting for a greeting that never comes.
-func sendMail(host string, port int, implicitTLS bool, auth smtp.Auth, from, to string, msg []byte) error {
-	return sendMailContext(context.Background(), host, port, implicitTLS, auth, from, to, msg)
-}
-
-func sendMailContext(ctx context.Context, host string, port int, implicitTLS bool, auth smtp.Auth, from, to string, msg []byte) (err error) {
+func sendMailContext(ctx context.Context, cfg KindleConfig, auth smtp.Auth, msg []byte, proxyURL string) (err error) {
+	host, port := cfg.SMTPHost, cfg.SMTPPort
+	implicitTLS := cfg.Security() == SMTPSecurityTLS
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	// Closing the connection interrupts net/smtp operations, including its
 	// STARTTLS handshake. Keep both the context and transport errors inspectable.
 	defer func() {
+		// Replies can echo recipient addresses. Keep the status code for
+		// callers that distinguish authentication and delivery failures.
+		var reply *textproto.Error
+		if errors.As(err, &reply) {
+			err = &textproto.Error{Code: reply.Code, Msg: "SMTP command failed"}
+		}
 		if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
 			err = fmt.Errorf("%w: %w", ctx.Err(), err)
 		}
 	}()
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	raw, err := (&net.Dialer{Timeout: smtpDialTimeout}).DialContext(ctx, "tcp", addr)
+	raw, err := dialSMTP(ctx, addr, proxyURL)
 	if err != nil {
 		return err
 	}
@@ -257,14 +293,35 @@ func sendMailContext(ctx context.Context, host string, port int, implicitTLS boo
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := c.Mail(from); err != nil {
+	if err := c.Mail(cfg.From); err != nil {
 		return err
 	}
-	if err := c.Rcpt(to); err != nil {
-		return err
+	var outcome KindleRecipientError
+	for _, d := range cfg.Devices {
+		if err := c.Rcpt(d.Email); err != nil {
+			var response *textproto.Error
+			if !errors.As(err, &response) || response.Code < 400 || response.Code >= 600 || response.Code == 421 {
+				return err
+			}
+			outcome.Rejected = append(outcome.Rejected, d)
+			continue
+		}
+		outcome.Accepted = append(outcome.Accepted, d)
+	}
+	if len(outcome.Accepted) == 0 {
+		_ = c.Quit() // A lost reply cannot change the recipient rejections.
+		return &outcome
 	}
 	w, err := c.Data()
 	if err != nil {
+		return err
+	}
+	// The envelope decides which addresses belong in the shared To header.
+	to := kindleAddresses(outcome.Accepted)
+	if len(to) > 74 {
+		to = strings.ReplaceAll(to, ", ", ",\r\n ")
+	}
+	if _, err := fmt.Fprintf(w, "To: %s\r\n", to); err != nil {
 		return err
 	}
 	if _, err := w.Write(msg); err != nil {
@@ -277,6 +334,9 @@ func sendMailContext(ctx context.Context, host string, port int, implicitTLS boo
 	// then fails says nothing about delivery, and reporting it as a failed send
 	// sends the user back to send the same book again.
 	_ = c.Quit()
+	if len(outcome.Rejected) != 0 {
+		return &outcome
+	}
 	return nil
 }
 
@@ -349,7 +409,6 @@ func buildKindleMessage(filename string, cfg KindleConfig, data []byte) []byte {
 
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "From: %s\r\n", cfg.From)
-	fmt.Fprintf(&buf, "To: %s\r\n", cfg.To)
 	fmt.Fprintf(&buf, "Subject: Send to Kindle\r\n")
 	fmt.Fprintf(&buf, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
 	fmt.Fprintf(&buf, "MIME-Version: 1.0\r\n")

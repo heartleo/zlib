@@ -15,10 +15,10 @@ import {
   type Settings,
 } from "../api";
 import { attachmentName, saveToDevice } from "../lib/browserDownload";
-import { DeliveryButtons, type Destination } from "./DeliveryButtons";
+import { DeliveryButtons, useDelivery, type Delivery } from "./DeliveryButtons";
 import { Button } from "./ui/button";
 
-type Action = "browser" | "server" | Destination;
+type Action = { target: "browser" } | { target: "server" } | Delivery;
 type Copy = { path: string; filename: string };
 
 export function forgetCopy(path: string) {
@@ -29,6 +29,7 @@ export function forgetCopy(path: string) {
 
 export function BookActions({ book, s }: { book: Book; s: Settings }) {
   const t = useT();
+  const deliver = useDelivery();
   const location = useLocation();
   const [progress, setProgress] = useState(0);
   const mutationKey = ["book-transfer", book.id];
@@ -40,12 +41,13 @@ export function BookActions({ book, s }: { book: Book; s: Settings }) {
   });
   const [busy] = useMutationState({
     filters: { mutationKey, status: "pending" },
-    select: (entry) => entry.state.variables as Action,
+    select: (entry) => (entry.state.variables as Action).target,
   });
   const transfer = useMutation({
     mutationKey,
     retry: false,
-    async mutationFn(target: Action) {
+    async mutationFn(action: Action) {
+      const { target } = action;
       const url = "download/" + encodeURIComponent(book.id);
       if (target === "browser") {
         const response = copy
@@ -70,13 +72,7 @@ export function BookActions({ book, s }: { book: Book; s: Settings }) {
         client.invalidateQueries({ queryKey: ["files"] });
         toast(t("Downloaded to server", "已下载到服务器"));
       } else {
-        if (copy) await api("files/deliver", { path: copy.path, target });
-        else await api(url, { target });
-        toast(
-          target === "kindle"
-            ? t("Sent to Kindle", "已发送到 Kindle")
-            : t("Imported to WeRead", "已导入微信读书"),
-        );
+        return deliver(copy || { download: url }, action);
       }
     },
     onError(error) {
@@ -92,10 +88,10 @@ export function BookActions({ book, s }: { book: Book; s: Settings }) {
       });
     },
   });
-  function start(target: Action) {
+  function start(action: Action) {
     if (client.isMutating({ mutationKey })) return;
     setProgress(0);
-    transfer.mutate(target);
+    transfer.mutate(action);
   }
   return (
     <div className="detail-actions">
@@ -103,7 +99,7 @@ export function BookActions({ book, s }: { book: Book; s: Settings }) {
         <Button
           type="button"
           disabled={!!busy}
-          onClick={() => start("browser")}
+          onClick={() => start({ target: "browser" })}
         >
           {busy === "browser" ? (
             <LoaderCircle
@@ -124,7 +120,7 @@ export function BookActions({ book, s }: { book: Book; s: Settings }) {
             type="button"
             variant="outline"
             disabled={!!busy}
-            onClick={() => start("server")}
+            onClick={() => start({ target: "server" })}
           >
             {busy === "server" ? (
               <LoaderCircle
@@ -171,6 +167,11 @@ export function BookActions({ book, s }: { book: Book; s: Settings }) {
             "下载或发送这本书会消耗今日下载额度。",
           )}
         </small>
+      )}
+      {transfer.data && (
+        <p className="wrap-anywhere" role="alert">
+          {transfer.data}
+        </p>
       )}
       {transfer.error && <p role="alert">{msg(transfer.error.message)}</p>}
     </div>

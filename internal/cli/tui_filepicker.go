@@ -49,6 +49,7 @@ type sendFileModel struct {
 	width, height                       int
 	editing, accepted, confirm, focused bool
 	path, message, note                 string
+	confirmAfterSelection               bool // The shell must pick Kindle recipients before confirming.
 }
 
 func newKindleFileModel(dir string) sendFileModel { return newSendFileModel(dir, kindleTarget) }
@@ -143,6 +144,10 @@ func (m sendFileModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.note = note
 		}
 		m.path = path
+		if m.confirmAfterSelection {
+			m.accepted = true
+			return m, tea.Quit
+		}
 		m.confirm = true
 		m.focused = false
 		m.message = ""

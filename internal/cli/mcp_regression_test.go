@@ -175,13 +175,13 @@ func TestMCPIndependentWriteCapabilities(t *testing.T) {
 		hidden []string
 		count  int
 	}{
-		{"download", mcpServerOptions{DisableDownload: true}, []string{"download_book"}, 15},
-		{"delete", mcpServerOptions{DisableHistoryDelete: true}, []string{"delete_download_history"}, 15},
-		{"kindle", mcpServerOptions{DisableKindle: true}, []string{"send_to_kindle"}, 15},
-		{"weread", mcpServerOptions{DisableWeRead: true}, []string{"get_weread_profile", "import_to_weread"}, 14},
-		{"metadata edit", mcpServerOptions{DisableMetadataEdit: true}, []string{"edit_metadata"}, 15},
-		{"read only", mcpServerOptions{ReadOnly: true}, []string{"download_book", "delete_download_history", "send_to_kindle", "import_to_weread", "edit_metadata"}, 11},
-		{"read only without weread", mcpServerOptions{ReadOnly: true, DisableWeRead: true}, []string{"get_weread_profile", "import_to_weread"}, 10},
+		{"download", mcpServerOptions{DisableDownload: true}, []string{"download_book"}, 16},
+		{"delete", mcpServerOptions{DisableHistoryDelete: true}, []string{"delete_download_history"}, 16},
+		{"kindle", mcpServerOptions{DisableKindle: true}, []string{"send_to_kindle", "list_kindle_devices"}, 15},
+		{"weread", mcpServerOptions{DisableWeRead: true}, []string{"get_weread_profile", "import_to_weread"}, 15},
+		{"metadata edit", mcpServerOptions{DisableMetadataEdit: true}, []string{"edit_metadata"}, 16},
+		{"read only", mcpServerOptions{ReadOnly: true}, []string{"download_book", "delete_download_history", "send_to_kindle", "import_to_weread", "edit_metadata"}, 12},
+		{"read only without weread", mcpServerOptions{ReadOnly: true, DisableWeRead: true}, []string{"get_weread_profile", "import_to_weread"}, 11},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			session := connectMCPTestSession(t, tc.opts, nil)
@@ -203,7 +203,7 @@ func TestMCPIndependentWriteCapabilities(t *testing.T) {
 						continue
 					}
 					raw, _ := json.Marshal(tool.InputSchema)
-					if strings.Contains(string(raw), "send_to_kindle") {
+					if strings.Contains(string(raw), "send_to_kindle") || strings.Contains(string(raw), "kindle_device_ids") {
 						t.Fatalf("disabled Kindle delivery still advertised: %s", raw)
 					}
 				}

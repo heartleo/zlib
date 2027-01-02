@@ -1,11 +1,19 @@
 package zlib
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestKindleDialTimeoutDoesNotSuggestChangingTLS(t *testing.T) {
+	err := &net.OpError{Op: "dial", Net: "tcp", Err: os.ErrDeadlineExceeded}
+	if hint := smtpModeHint(SMTPSecuritySTARTTLS, err); hint != "" {
+		t.Fatalf("TLS mode cannot affect a TCP dial: %s", hint)
+	}
+}
 
 func TestValidateKindleAttachment(t *testing.T) {
 	dir := t.TempDir()

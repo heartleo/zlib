@@ -24,8 +24,8 @@ export function HelpDialog({ close }: { close: () => void }) {
     [
       t("Send to a reader", "发送到阅读器"),
       t(
-        "Set up Kindle email, connect WeRead or enable OPDS in Settings. Sending a new book uses download quota. Reuse a saved copy to avoid another download.",
-        "在设置中配置 Kindle 邮箱、授权微信读书或开启 OPDS。发送新书会消耗下载额度，发送已保存的副本可避免重复下载。",
+        "Add Kindle devices, connect WeRead or enable OPDS in Settings. Sending a new book uses download quota. Reuse a saved copy to avoid another download.",
+        "在设置中添加 Kindle 设备、授权微信读书或开启 OPDS。发送新书会消耗下载额度，发送已保存的副本可避免重复下载。",
       ),
     ],
   ];

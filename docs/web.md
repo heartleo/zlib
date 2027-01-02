@@ -229,9 +229,9 @@ With `ZLIB_PROXY` set, **Settings → Network → Z-Library proxy** offers three
 
 | Source | Effect |
 | --- | --- |
-| **Environment** | Uses the current `ZLIB_PROXY` for mirror checks, sign-in, search and downloads. The browser sees the source only. |
+| **Environment** | Uses the current `ZLIB_PROXY` for mirror checks, sign-in, search, downloads and Kindle SMTP. The browser sees the source only. |
 | **Custom proxy** | Uses the URL saved in the Web UI. Switching away from Custom and saving removes that URL. |
-| **System default** | Ignores `ZLIB_PROXY` and follows the server's `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` settings. |
+| **System default** | Ignores `ZLIB_PROXY` and connects directly for Kindle SMTP. HTTP requests follow the server's `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` settings. |
 
 Existing volumes with an empty proxy pick up the environment automatically.
 A saved custom URL or an explicit System default selection takes priority.
@@ -376,7 +376,7 @@ choose **Back to book** if you started in book details. Use `/files` to
 send a saved copy.
 
 - **Settings → Kindle**. Add the sender to Amazon's approved list. Enter
-  the Kindle address, sender address, SMTP host, port, encryption mode and
+  one or more named devices, sender address, SMTP host, port, encryption mode and
   SMTP password. Automatic uses TLS on port 465 and STARTTLS otherwise.
   Re-enter the password after changing the sender or host. A successful
   send means the mail server accepted the message. See [Kindle delivery](kindle.md).
@@ -388,6 +388,12 @@ send a saved copy.
   from Z-Library. The [WeRead guide](weread.md) lists formats and import
   limits. A WeRead metadata API key only enables metadata lookups.
 
+The first Kindle device is selected by default. Later additions are opt-in.
+With multiple devices, choose recipients before sending from book details or
+the server library. All accepted devices share one visible recipient list.
+If the server rejects some addresses, retry only those devices. See
+[partial delivery](kindle.md#partial-delivery).
+
 If WeRead doesn't confirm an import, check your shelf before retrying.
 Another attempt may count toward your import limit.
 
@@ -397,7 +403,7 @@ Another attempt may count toward your import limit.
 `docker compose up -d`, export the variables below or fill in the Kindle
 section of the [Compose template](../.env.example). Shell variables take
 precedence over the project's `.env`. To reuse CLI settings, copy the
-`to`, `from`, `smtp_host`, `smtp_port` and optional `smtp_security` values
+`to` or `devices`, `from`, `smtp_host`, `smtp_port` and optional `smtp_security` values
 from `kindle.json` into the corresponding variables and supply the same
 `ZLIB_SMTP_PWD`. Keep the password in a private environment file.
 
@@ -408,11 +414,21 @@ The following variables also work without that file.
 | Variable | Value |
 | --- | --- |
 | `ZLIB_KINDLE_TO` | Kindle recipient, such as `reader@kindle.com` |
+| `ZLIB_KINDLE_DEVICES` | JSON array of named devices instead of `ZLIB_KINDLE_TO` |
 | `ZLIB_KINDLE_FROM` | Approved sender, such as `user@example.com` |
 | `ZLIB_SMTP_HOST` | SMTP server, such as `smtp.example.com` |
 | `ZLIB_SMTP_PORT` | Provider port, usually `587` or `465` |
 | `ZLIB_SMTP_SECURITY` | Optional `tls` or `starttls`. Omit for automatic selection. |
 | `ZLIB_SMTP_PWD` | SMTP password or provider app password |
+
+Use only one recipient variable. Either replaces the full device list from
+`kindle.json`. Setting both or supplying an invalid list blocks sending.
+Use unique IDs of 1–64 letters (ASCII), digits, underscores or hyphens.
+An omitted ID is derived from the email address and changes with it.
+
+```dotenv
+ZLIB_KINDLE_DEVICES='[{"id":"home","name":"Home","email":"reader@kindle.com","default":true},{"id":"travel","name":"Travel","email":"reader@example.org","default":false}]'
+```
 
 At startup, process variables take precedence over the working directory's
 `.env`, then the data directory's `.env`. For Compose, set these variables in

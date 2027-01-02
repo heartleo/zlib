@@ -53,7 +53,10 @@ test("unconfirmed WeRead imports prompt a shelf check without retrying", async (
   let attempts = 0;
   await page.route("**/api/v1/download/**", (route) => {
     attempts++;
-    return route.fulfill({ status: 502, json: { error: "weread_unconfirmed" } });
+    return route.fulfill({
+      status: 502,
+      json: { error: "weread_unconfirmed" },
+    });
   });
   await page.goto(base + "/popular");
   await page.getByRole("button", { name: /Coastal Atlas/ }).click();
@@ -128,7 +131,9 @@ test("download to this device preserves the attachment and spends no second quot
   await page.getByRole("button", { name: /Coastal Atlas/ }).click();
   await download();
   await dialog.getByRole("button", { name: "Kindle" }).click();
-  await expect.poll(() => forwarded).toEqual([{ path, target: "kindle" }]);
+  await expect
+    .poll(() => forwarded)
+    .toEqual([{ path, target: "kindle", device_ids: ["legacy"] }]);
   expect(upstream).toEqual(["browser", "server"]);
   await dialog.getByRole("link", { name: /Coastal Atlas/ }).click();
   await expect(page.getByLabel("Filter saved files")).toHaveValue(path);
@@ -350,4 +355,159 @@ test("large files stream under the CLI filename in a browser with a save picker"
   await expect(
     page.getByText("Saved to this device", { exact: true }),
   ).toBeVisible();
+});
+
+const devices = [
+  { id: "desk", name: "Desk", email: "reader@kindle.com", default: true },
+  { id: "travel", name: "Travel", email: "test@example.com", default: false },
+];
+
+test("a legacy Kindle tab cannot send to defaults added in another tab", async ({
+  page,
+  signedIn: base,
+}) => {
+  const requests: unknown[] = [];
+  await page.route("**/api/v1/download/**", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: true });
+  });
+  await page.goto(base + "/popular");
+  await page.getByRole("button", { name: /Coastal Atlas/ }).click();
+  const kindle = page.getByRole("button", { name: "Kindle", exact: true });
+  await expect(kindle).toBeVisible();
+
+  const settings = await page.context().newPage();
+  await settings.route(
+    "**/api/v1/settings",
+    async (route) => {
+      const data = await (await route.fetch()).json();
+      data.options.Kindle = {
+        to: "reader@kindle.com",
+        from: "user@example.com",
+        smtp_host: "smtp.example.com",
+        smtp_port: 465,
+      };
+      await route.fulfill({ json: data });
+    },
+    { times: 1 },
+  );
+  await settings.goto(base + "/settings/kindle");
+  await settings.getByRole("button", { name: "Add device" }).click();
+  await settings.getByLabel("Device name").last().fill("Travel");
+  await settings.getByLabel("Kindle email").last().fill("test@example.com");
+  await settings.getByLabel("Default device", { exact: true }).last().check();
+  await settings.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(settings.getByText("Settings saved")).toBeVisible();
+  await settings.close();
+
+  await kindle.click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests).toEqual([{ target: "kindle", device_ids: ["legacy"] }]);
+});
+
+test("Kindle selection applies to downloads, reused copies and saved files", async ({
+  page,
+  signedIn: base,
+}) => {
+  await page.setViewportSize({ width: 375, height: 720 });
+  await page.route("**/api/v1/settings", async (r) => {
+    const data = await (await r.fetch()).json();
+    data.signedIn = true;
+    data.options.Kindle.devices = devices;
+    data.configured.SMTP = true;
+    await r.fulfill({ json: data });
+  });
+  const downloads: unknown[] = [];
+  const forwarded: unknown[] = [];
+  const result = { partial: true, accepted: ["Desk"], rejected: ["Travel"] };
+  await page.route("**/api/v1/files", (r) =>
+    r.fulfill({
+      json: { files: [{ name: cliName, path, extension: "epub", size: 100 }] },
+    }),
+  );
+  await page.route("**/api/v1/download/**", (r) => {
+    const body = r.request().postDataJSON();
+    downloads.push(body);
+    return r.fulfill({
+      json: body.target === "server" ? { path, filename: cliName } : result,
+    });
+  });
+  await page.route("**/api/v1/files/deliver", (r) => {
+    forwarded.push(r.request().postDataJSON());
+    return forwarded.length === 1
+      ? r.fulfill({ status: 502, json: { error: "kindle_rejected" } })
+      : r.fulfill({ json: result });
+  });
+  await page.goto(base + "/popular");
+  await page.getByRole("button", { name: /Coastal Atlas/ }).click();
+  const kindle = page.getByRole("button", { name: "Kindle", exact: true });
+  const picker = page.getByRole("dialog", { name: "Send to Kindle" });
+  const desk = picker.getByRole("checkbox", { name: /Desk/ });
+  const travel = picker.getByRole("checkbox", { name: /Travel/ });
+  const send = picker.getByRole("button", { name: /^Send/ });
+  const all = picker.getByRole("button", { name: "Select all" });
+  await kindle.click();
+  await expect(desk).toBeChecked();
+  await expect(travel).not.toBeChecked();
+  await page.screenshot({ path: test.info().outputPath("kindle-send.png") });
+  await picker.getByRole("button", { name: "Clear selection" }).click();
+  await expect(send).toBeDisabled();
+  await picker.getByRole("button", { name: "Cancel" }).click();
+  await expect(kindle).toBeVisible();
+  await kindle.click();
+  await expect(desk).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(kindle).toBeVisible();
+  expect(downloads).toEqual([]);
+
+  await kindle.click();
+  await all.click();
+  await send.click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("accepted Desk. Rejected Travel.");
+  const both = { target: "kindle", device_ids: ["desk", "travel"] };
+  expect(downloads).toEqual([both]);
+  await page.getByRole("button", { name: "Download to server" }).click();
+  await expect(page.getByRole("link", { name: /Coastal Atlas/ })).toBeVisible();
+  await kindle.click();
+  await desk.uncheck();
+  await travel.check();
+  await send.click();
+  await expect(alert).toContainText("rejected all selected Kindle addresses");
+  const one = { path, target: "kindle", device_ids: ["travel"] };
+  expect(forwarded).toEqual([one]);
+
+  await page.getByRole("link", { name: /Coastal Atlas/ }).click();
+  await kindle.click();
+  await all.click();
+  await send.click();
+  await expect(alert).toContainText("accepted Desk. Rejected Travel.");
+  expect(forwarded).toEqual([one, { path, ...both }]);
+  expect(downloads).toEqual([both, { target: "server" }]);
+});
+
+test("one named Kindle sends directly with its ID and reports a stale selection", async ({
+  page,
+  signedIn: base,
+}) => {
+  await page.route("**/api/v1/settings", async (r) => {
+    const data = await (await r.fetch()).json();
+    data.signedIn = true;
+    data.options.Kindle.devices = devices.slice(0, 1);
+    data.configured.SMTP = true;
+    await r.fulfill({ json: data });
+  });
+  const requests: unknown[] = [];
+  await page.route("**/api/v1/download/**", (r) => {
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({ status: 400, json: { error: "kindle_devices" } });
+  });
+  await page.goto(base + "/popular");
+  await page.getByRole("button", { name: /Coastal Atlas/ }).click();
+  await page.getByRole("button", { name: "Kindle", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Check your Kindle devices",
+  );
+  expect(requests).toEqual([{ target: "kindle", device_ids: ["desk"] }]);
 });
