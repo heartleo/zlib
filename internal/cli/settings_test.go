@@ -231,6 +231,59 @@ func TestSettingsNavigationCancelAndViewport(t *testing.T) {
 	}
 }
 
+func TestSettingsHomeShowsUnreadableKindleBeforeEditing(t *testing.T) {
+	store := testSettingsStore(t)
+	const broken = `{"devices":`
+	if err := os.WriteFile(store.kindle, []byte(broken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []string{"home", "network"} {
+		t.Run(page, func(t *testing.T) {
+			m, err := newSettingsModel(t.Context(), store, page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := func(k string) {
+				next, _ := m.Update(key(k))
+				m = next.(settingsModel)
+			}
+			view := func() string { return ansi.Strip(m.View().Content) }
+			if page == "network" {
+				if strings.Contains(view(), "kindle.json") {
+					t.Fatal("unrelated page displayed a Kindle error")
+				}
+				step("esc")
+			}
+			home := view()
+			_, section, ok := strings.Cut(home, "KINDLE")
+			section, _, _ = strings.Cut(section, "WEREAD")
+			if !ok || !strings.Contains(section, "Check kindle.json: unexpected end of JSON input") ||
+				strings.Contains(section, "SMTP host") || strings.Contains(section, "Add address") {
+				t.Fatalf("expected an inline error instead of defaults:\n%s", home)
+			}
+			m.width, m.height = 32, 12
+			for range slices.Index(settingsPageKeys("home"), kindleToKey) {
+				step("down")
+			}
+			if !strings.Contains(view(), "Check kindle.json") {
+				t.Fatalf("missing error on small terminal:\n%s", view())
+			}
+			step("enter")
+			if m.page != "home" || !strings.Contains(view(), "Fix kindle.json") {
+				t.Fatal("expected repair guidance without opening an editor")
+			}
+			step("down")
+			step("enter")
+			if m.page != "weread-account" {
+				t.Fatalf("next section opened %q", m.page)
+			}
+			if b, err := os.ReadFile(store.kindle); err != nil || string(b) != broken {
+				t.Fatal("navigation changed the Kindle file")
+			}
+		})
+	}
+}
+
 func TestSettingsHomeShowsEveryFieldAndReturnsToSelection(t *testing.T) {
 	s := testSettingsStore(t)
 	s.env[zlib.EnvProxy] = "http://reader:secret@localhost:7890"

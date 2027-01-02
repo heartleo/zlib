@@ -1,13 +1,58 @@
 import { ArrowUpRight, LoaderCircle, Send, Smartphone } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useT, type Settings } from "../api";
+import { api, toast, useT, type Settings } from "../api";
+import { devicesForEditing } from "./KindleDevices";
+import { KindlePicker } from "./KindlePicker";
 import { Button } from "./ui/button";
 
-export type Destination = "kindle" | "weread";
+export type Delivery =
+  { target: "kindle"; device_ids: string[] } | { target: "weread" };
+
+type DeliveryResult =
+  | true
+  | {
+      partial: true;
+      accepted: string[];
+      rejected: string[];
+    };
+
+export function useDelivery() {
+  const t = useT();
+  return async (
+    source: { path: string } | { download: string },
+    delivery: Delivery,
+  ) => {
+    const result =
+      "path" in source
+        ? await api<DeliveryResult>("files/deliver", {
+            path: source.path,
+            ...delivery,
+          })
+        : await api<DeliveryResult>(source.download, delivery);
+    if (result !== true && result.partial) {
+      const report = t(
+        `Mail server accepted ${result.accepted.join(", ")}. Rejected ${result.rejected.join(", ")}.`,
+        `邮件服务器已接受 ${result.accepted.join("、")}，拒绝了 ${result.rejected.join("、")}。`,
+      );
+      toast(report, true);
+      return report;
+    }
+    toast(
+      delivery.target === "kindle"
+        ? t(
+            "Mail server accepted the Kindle message",
+            "邮件服务器已接受 Kindle 邮件",
+          )
+        : t("Imported to WeRead", "已导入微信读书"),
+    );
+  };
+}
 
 export function kindleReady(s: Settings) {
   return (
-    s.kindleEnv?.ready ?? Boolean(s.options.Kindle.to && s.configured.SMTP)
+    s.kindleEnv?.ready ??
+    Boolean(devicesForEditing(s.options.Kindle).length && s.configured.SMTP)
   );
 }
 
@@ -27,10 +72,18 @@ export function DeliveryButtons({
   compact?: boolean;
   busy: boolean;
   sending: string;
-  onSend: (target: Destination) => void;
+  onSend: (delivery: Delivery) => void;
   onSetup?: () => void;
 }) {
   const t = useT();
+  const [choosing, setChoosing] = useState(false);
+  const devices = devicesForEditing(s.options.Kindle);
+  function start(target: Delivery["target"]) {
+    if (target !== "kindle") onSend({ target });
+    else if (devices.length === 1)
+      onSend({ target, device_ids: [devices[0].id] });
+    else if (devices.length > 1) setChoosing(true);
+  }
   const destinations = [
     {
       target: "kindle",
@@ -65,7 +118,7 @@ export function DeliveryButtons({
             size="sm"
             variant="outline"
             disabled={busy}
-            onClick={() => onSend(target)}
+            onClick={() => start(target)}
           >
             {sending === target ? (
               <LoaderCircle
@@ -96,6 +149,16 @@ export function DeliveryButtons({
             </Link>
           </Button>
         ),
+      )}
+      {choosing && devices.length > 1 && (
+        <KindlePicker
+          devices={devices}
+          onClose={() => setChoosing(false)}
+          onSend={(device_ids) => {
+            setChoosing(false);
+            onSend({ target: "kindle", device_ids });
+          }}
+        />
       )}
       {!compact && unsupported.length > 0 && (
         <small className="format-warning">

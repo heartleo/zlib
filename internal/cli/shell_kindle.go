@@ -16,10 +16,13 @@ import (
 
 func (m *shellModel) openKindle(arg string) tea.Cmd {
 	if arg == "config" {
-		cfg, err := config.LoadKindleConfig()
+		cfg, err := config.LoadKindleDraft()
 		if err != nil && !os.IsNotExist(err) {
 			m.setError(err.Error())
 			return nil
+		}
+		if len(cfg.Devices) > 0 {
+			return m.dispatch("/config kindle")
 		}
 		if cfg.SMTPHost == "" {
 			cfg.SMTPHost = defaultKindleSMTPHost
@@ -27,7 +30,8 @@ func (m *shellModel) openKindle(arg string) tea.Cmd {
 		if cfg.SMTPPort == 0 {
 			cfg.SMTPPort = defaultKindleSMTPPort
 		}
-		form := newInlineForm("Kindle settings", "Save", []formField{
+		m.kindleConfig = cfg
+		form := newInlineForm("Kindle settings · Ctrl+D devices", "Save", []formField{
 			{label: "Kindle address", value: cfg.To},
 			{label: "From address", value: cfg.From},
 			{label: "SMTP host", value: cfg.SMTPHost},
@@ -61,7 +65,6 @@ func (m *shellModel) openKindle(arg string) tea.Cmd {
 			m.setError("File not found: " + path)
 			return nil
 		}
-		m.kindlePath = path
 		return m.confirmKindle(path)
 	}
 	if arg != "" && arg != "send" {
@@ -69,7 +72,26 @@ func (m *shellModel) openKindle(arg string) tea.Cmd {
 		return nil
 	}
 	dir := filePickerStartDir()
-	return m.open("kindle-file", newKindleFileModel(dir))
+	picker := newKindleFileModel(dir)
+	cfg, err := config.LoadKindleConfig()
+	picker.confirmAfterSelection = err == nil && len(cfg.Devices) > 0
+	return m.open("kindle-file", picker)
+}
+
+func (m *shellModel) manageKindleDevices() tea.Cmd {
+	form := m.page.(inlineForm)
+	draft, err := shellKindleConfig(form.fields)
+	if err != nil || !draft.Equal(m.kindleConfig) {
+		form.message = "Save or discard these edits before managing devices"
+		m.page = form
+		return nil
+	}
+	cmd := m.dispatch("/config kindle")
+	if settings, ok := m.page.(settingsModel); ok {
+		settings.openKindleDevices()
+		m.page = settings
+	}
+	return cmd
 }
 
 func kindleConfirmationNote(path string) string {
@@ -80,7 +102,72 @@ func kindleConfirmationNote(path string) string {
 }
 
 func (m *shellModel) confirmKindle(path string) tea.Cmd {
-	return m.open("kindle-confirm", shellConfirm{title: "Send to Kindle?", detail: filepath.Base(path), action: "Send", note: kindleConfirmationNote(path)})
+	return m.chooseKindle(path, true)
+}
+
+// The quick-send shortcut and the file picker already authorize legacy
+// delivery. Multiple recipients always need an explicit selection.
+func (m *shellModel) sendKindle(path string) tea.Cmd {
+	return m.chooseKindle(path, false)
+}
+
+func (m *shellModel) chooseKindle(path string, confirm bool) tea.Cmd {
+	m.kindlePath = path
+	cfg, err := config.LoadKindleConfig()
+	m.kindleSetupErr = err
+	if err == nil && len(cfg.Devices) > 1 {
+		return m.open("kindle-recipients", newKindleRecipientPicker(cfg, path))
+	}
+	m.kindleConfig = cfg
+	if err == nil && (cfg.To != "" || len(cfg.Devices) > 0) {
+		m.kindleConfig, m.kindleSetupErr = cfg.SelectDevices(nil)
+	}
+	if confirm {
+		return m.openKindleConfirmation()
+	}
+	return m.startKindleSend()
+}
+
+func (m *shellModel) openKindleConfirmation() tea.Cmd {
+	cfg := m.kindleConfig
+	note := "Send this file using your saved Kindle settings."
+	if len(cfg.Devices) > 0 {
+		note = "To " + kindleNameList(cfg.Devices)
+	}
+	if cfg.ChecksEPUB(m.kindlePath) {
+		note = "EPUB content check enabled · " + note
+	}
+	title := "Send to Kindle?"
+	if len(cfg.Devices) > 1 {
+		title = fmt.Sprintf("Send to %d Kindle devices?", len(cfg.Devices))
+	}
+	return m.open("kindle-confirm", shellConfirm{title: title, detail: filepath.Base(m.kindlePath), action: "Send", note: note})
+}
+
+func (m *shellModel) kindleDone(page kindleSendModel) tea.Cmd {
+	if page.err != nil {
+		m.commandErr = page.err
+		return m.open("kindle-error", page.failurePage())
+	}
+	if m.deliveryReturn != nil {
+		m.deliveryReturn.completeOffset = 0
+		message := page.successMessage()
+		if len(page.cfg.Devices) > 0 {
+			message += " · " + kindleNameList(page.cfg.Devices)
+		}
+		return m.returnToDownloadCompletion(noticeSuccess, message)
+	}
+	path, _ := filepath.Abs(page.filePath)
+	to := bookCell(page.cfg.To)
+	if len(page.cfg.Devices) > 0 {
+		var lines []string
+		for _, d := range page.cfg.Devices {
+			lines = append(lines, bookCell(d.Name+" · "+d.Email))
+		}
+		to = strings.Join(lines, "\n")
+	}
+	m.openInfo(page.successMessage(), "File\n"+bookCell(path)+"\n\nTo\n"+to)
+	return nil
 }
 
 func (m kindleSendModel) failurePage() shellErrorModel {
@@ -91,7 +178,14 @@ func (m kindleSendModel) failurePage() shellErrorModel {
 		kindleProgress: m.checkResult(),
 	}
 	var smtpErr *textproto.Error
+	var recipients *zlib.KindleRecipientError
 	switch {
+	case errors.As(m.err, &recipients):
+		page.heading = "Send to Kindle"
+		if len(recipients.Accepted) > 0 {
+			page.title = "Kindle email partially accepted"
+			page.note = "Only resend to rejected devices."
+		}
 	case errors.Is(m.err, zlib.ErrKindleContent):
 		page.heading = "Send to Kindle"
 		page.title = "EPUB content check failed. Email not sent."
@@ -100,6 +194,12 @@ func (m kindleSendModel) failurePage() shellErrorModel {
 		page.heading = "Send to Kindle"
 		page.title = "EPUB check canceled"
 		page.detail = "Email not sent."
+	case errors.Is(m.err, zlib.ErrSMTPProxy):
+		page.heading = "Send to Kindle"
+		page.note = "Email not sent. Check proxy settings and access to the SMTP port."
+	case zlib.IsSMTPDialError(m.err):
+		page.heading = "Send to Kindle"
+		page.note = "Email not sent. Check the SMTP host, port and network connection."
 	case errors.As(m.err, &smtpErr) && smtpErr.Code == 535:
 		page.heading = "Send to Kindle"
 		page.note = "Email not sent. Check the sender address and SMTP password."
@@ -137,8 +237,9 @@ func (m *shellModel) saveKindle(fields []formField) tea.Cmd {
 	}
 	return nil
 }
-func (m *shellModel) sendKindle(path string) tea.Cmd {
-	cfg, err := config.LoadKindleConfig()
+func (m *shellModel) startKindleSend() tea.Cmd {
+	cfg, path := m.kindleConfig, m.kindlePath
+	err := m.kindleSetupErr
 	if err == nil {
 		err = cfg.Validate()
 	}
@@ -152,7 +253,6 @@ func (m *shellModel) sendKindle(path string) tea.Cmd {
 	}
 	password := os.Getenv(kindleSMTPPasswordEnv)
 	if strings.TrimSpace(password) == "" {
-		m.kindlePath = path
 		form := newInlineForm("SMTP password", "Save and send", []formField{{
 			label: "SMTP password", hint: "Saved to ~/.config/zlib/.env", secret: true,
 		}})

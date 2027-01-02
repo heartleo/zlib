@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/heartleo/zlib/internal/zlib"
 )
 
 // Standalone commands share shell pages and transitions, then exit on return.
@@ -37,9 +38,21 @@ func runStandaloneShellCommand(command string) error {
 	if err != nil {
 		return err
 	}
-	// The metadata page draws covers; the others have none to draw.
+	return runStandaloneModel(m, strings.HasPrefix(command, "/meta"))
+}
+
+func standaloneKindlePicker(cfg zlib.KindleConfig, path string) shellModel {
+	m := newShellModel()
+	m.standalone, m.standaloneTitle = true, "Kindle"
+	m.kindlePath = path
+	m.open("kindle-recipients", newKindleRecipientPicker(cfg, path))
+	return m
+}
+
+func runStandaloneModel(m shellModel, covers bool) error {
 	var result tea.Model
-	if strings.HasPrefix(command, "/meta") {
+	var err error
+	if covers {
 		result, err = runCoverProgram(m)
 	} else {
 		result, err = tea.NewProgram(m).Run()

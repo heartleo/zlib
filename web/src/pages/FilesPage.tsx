@@ -28,7 +28,12 @@ import { formatBadgeClass, formatBytes, formatDate } from "../lib/catalog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/ui/button";
 
-import { DeliveryButtons, kindleReady } from "../components/DeliveryButtons";
+import {
+  DeliveryButtons,
+  kindleReady,
+  useDelivery,
+  type Delivery,
+} from "../components/DeliveryButtons";
 
 const pageSize = 50;
 export default function FilesPage({ s }: { s: Settings }) {
@@ -45,6 +50,8 @@ export default function FilesPage({ s }: { s: Settings }) {
   const [requestedPage, setPage] = useState(1);
   const list = useRef<HTMLDivElement>(null);
   const [busyKey, setBusyKey] = useState("");
+  const send = useDelivery();
+  const [report, setReport] = useState<{ path: string; message: string }>();
   const [deleteTarget, setDeleteTarget] = useState<ServerFile>();
   const [deleting, setDeleting] = useState(false);
 
@@ -77,16 +84,13 @@ export default function FilesPage({ s }: { s: Settings }) {
     list.current?.scrollIntoView({ block: "start" });
   }
 
-  async function deliver(file: ServerFile, target: "kindle" | "weread") {
-    const key = file.path + ":" + target;
+  async function deliver(file: ServerFile, delivery: Delivery) {
+    const key = file.path + ":" + delivery.target;
     setBusyKey(key);
+    setReport(undefined);
     try {
-      await api("files/deliver", { path: file.path, target });
-      toast(
-        target === "kindle"
-          ? t("Sent to Kindle", "已发送到 Kindle")
-          : t("Imported to WeRead", "已导入微信读书"),
-      );
+      const message = await send(file, delivery);
+      if (message) setReport({ path: file.path, message });
     } catch (e) {
       handle(e);
     } finally {
@@ -226,6 +230,11 @@ export default function FilesPage({ s }: { s: Settings }) {
                   <span>{formatBytes(file.size, zh)}</span>
                   <span>{formatDate(file.mod_time, zh)}</span>
                 </div>
+                {report?.path === file.path && (
+                  <p role="alert" className="wrap-anywhere">
+                    {report.message}
+                  </p>
+                )}
               </div>
 
               <div className="list-row-actions">
@@ -251,7 +260,7 @@ export default function FilesPage({ s }: { s: Settings }) {
                       ? busyKey.slice(file.path.length + 1)
                       : ""
                   }
-                  onSend={(target) => deliver(file, target)}
+                  onSend={(delivery) => deliver(file, delivery)}
                 />
                 <Button
                   type="button"

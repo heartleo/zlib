@@ -429,14 +429,22 @@ func webFormats(extensions []string) service.DeliveryFormats {
 type webDelivery func(context.Context, string) error
 
 // Check the destination before opening a stream, which spends download quota.
-func (p webPreferences) prepareDelivery(target string) (webDelivery, string) {
+func (p webPreferences) prepareDelivery(target string, ids []string) (webDelivery, string) {
 	switch target {
 	case "kindle":
 		if !p.kindleReady() {
 			return nil, "kindle_settings"
 		}
+		cfg, err := p.Kindle.SelectDevices(ids)
+		if err != nil {
+			return nil, "kindle_devices"
+		}
 		return func(ctx context.Context, file string) error {
-			return zlib.SendToKindleContext(ctx, file, p.Kindle, p.SMTP)
+			delivery, err := zlib.PrepareKindleDelivery(ctx, file, cfg, p.SMTP)
+			if err != nil {
+				return err
+			}
+			return delivery.SendVia(ctx, p.Proxy)
 		}, ""
 	case "weread":
 		creds, err := config.LoadWeRead()
@@ -455,6 +463,15 @@ func (p webPreferences) prepareDelivery(target string) (webDelivery, string) {
 
 func (send webDelivery) deliver(w http.ResponseWriter, r *http.Request, file string) {
 	if err := send(r.Context(), file); err != nil {
+		var rejected *zlib.KindleRecipientError
+		if errors.As(err, &rejected) {
+			if len(rejected.Accepted) == 0 {
+				server.Fail(w, 502, "kindle_rejected")
+				return
+			}
+			server.JSON(w, map[string]any{"partial": true, "accepted": deviceNames(rejected.Accepted), "rejected": deviceNames(rejected.Rejected)})
+			return
+		}
 		if errors.Is(err, weread.ErrImportUnconfirmed) {
 			server.Fail(w, 502, "weread_unconfirmed")
 			return
@@ -465,12 +482,29 @@ func (send webDelivery) deliver(w http.ResponseWriter, r *http.Request, file str
 	server.JSON(w, true)
 }
 
+// A missing selection means defaults. An explicit null must not broaden a send.
+type webDeviceIDs []string
+
+func (ids *webDeviceIDs) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("device_ids must be an array")
+	}
+	return json.Unmarshal(data, (*[]string)(ids))
+}
+
 func (a *webApp) deliverFile(w http.ResponseWriter, r *http.Request) {
-	var v struct{ Path, Target string }
+	var v struct {
+		Path, Target string
+		IDs          webDeviceIDs `json:"device_ids"`
+	}
 	if !server.Read(w, r, &v) {
 		return
 	}
-	send, code := a.snapshot().prepareDelivery(v.Target)
+	if v.Target != "kindle" && v.IDs != nil {
+		server.Fail(w, 400, "invalid_input")
+		return
+	}
+	send, code := a.snapshot().prepareDelivery(v.Target, v.IDs)
 	if code != "" {
 		server.Fail(w, 400, code)
 		return
@@ -504,8 +538,15 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 	if ref == "" {
 		return
 	}
-	var v struct{ Target string }
+	var v struct {
+		Target string
+		IDs    webDeviceIDs `json:"device_ids"`
+	}
 	if !server.Read(w, r, &v) {
+		return
+	}
+	if v.Target != "kindle" && v.IDs != nil {
+		server.Fail(w, 400, "invalid_input")
 		return
 	}
 	p := a.snapshot()
@@ -521,7 +562,7 @@ func (a *webApp) download(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		var code string
-		send, code = p.prepareDelivery(v.Target)
+		send, code = p.prepareDelivery(v.Target, v.IDs)
 		if code != "" {
 			server.Fail(w, 400, code)
 			return

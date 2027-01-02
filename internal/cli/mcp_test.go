@@ -95,6 +95,7 @@ func TestMCPListToolsAndSchemas(t *testing.T) {
 		"check_domains",
 		"download_book",
 		"delete_download_history",
+		"list_kindle_devices",
 		"send_to_kindle",
 		"import_to_weread",
 		"read_metadata",
@@ -107,8 +108,8 @@ func TestMCPListToolsAndSchemas(t *testing.T) {
 		if tool.Title == "" || tool.Description == "" {
 			t.Errorf("tool %s missing title or description", tool.Name)
 		}
-		// read_metadata reads a local file and asks nobody, so it is the one closed-world tool.
-		if tool.Annotations == nil || tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint != (tool.Name != "read_metadata") {
+		// Device lookup and file metadata reads only access local data.
+		if tool.Annotations == nil || tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint != (tool.Name != "read_metadata" && tool.Name != "list_kindle_devices") {
 			t.Errorf("tool %s missing openWorldHint annotation", tool.Name)
 		}
 		rawIn, err := json.Marshal(tool.InputSchema)
@@ -151,8 +152,8 @@ func TestMCPListToolsAndSchemas(t *testing.T) {
 			t.Errorf("read-only server exposed write tool %q", tool.Name)
 		}
 	}
-	if len(roRes.Tools) != 11 {
-		t.Errorf("read-only tool count = %d, want 11", len(roRes.Tools))
+	if len(roRes.Tools) != 12 {
+		t.Errorf("read-only tool count = %d, want 12", len(roRes.Tools))
 	}
 }
 

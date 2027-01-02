@@ -50,6 +50,9 @@ type deliveries struct {
 // --no-embed, which every command that downloads takes alongside them.
 func addDeliveryFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("send-to-kindle", false, "Send the downloaded book to Kindle")
+	cmd.Flags().StringArray("kindle-device", nil, "Kindle device name or ID for --send-to-kindle (repeatable)")
+	cmd.Flags().Bool("kindle-all", false, "Use all devices with --send-to-kindle")
+	cmd.MarkFlagsMutuallyExclusive("kindle-device", "kindle-all")
 	cmd.Flags().Bool("send-to-weread", false, "Import the downloaded book into WeRead")
 	cmd.Flags().Bool("no-embed", false, "Do not record the Z-Library ISBN or book ID in the downloaded file's metadata")
 }
@@ -77,9 +80,12 @@ type downloadResult struct {
 
 // kindleResult reports the Send to Kindle step of a download.
 type kindleResult struct {
-	Sent  bool   `json:"sent"`
-	To    string `json:"to,omitempty"`
-	Error string `json:"error,omitempty"`
+	Accepted []string `json:"accepted,omitempty"`
+	Rejected []string `json:"rejected,omitempty"`
+	Partial  bool     `json:"partial,omitempty"`
+	Sent     bool     `json:"sent"`
+	To       string   `json:"to,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
 // runDownload executes the download described by m — through the bubbletea
@@ -92,9 +98,21 @@ func runDownload(m downloadModel, deliver deliveries, cmd *cobra.Command) error 
 	if m.autoKindle {
 		deliver.kindle = true
 	}
+	selection := kindleFlags(cmd, "kindle-device", "kindle-all")
+	if selection.specified() && !deliver.kindle {
+		return &usageError{fmt.Errorf("Kindle device selection requires --send-to-kindle")}
+	}
 	jsonOut := false
 	if cmd.Flags().Lookup("json") != nil {
 		jsonOut, _ = cmd.Flags().GetBool("json")
+	}
+	var plan kindlePlan
+	var planErr error
+	if deliver.kindle {
+		plan, planErr = planKindleDelivery(selection, m.autoKindle && !jsonOut && isInteractive())
+		if selection.specified() && planErr != nil {
+			return planErr
+		}
 	}
 	if !jsonOut && !m.autoKindle {
 		dir, proceed, err := chooseDownloadDirectory(cmd, m.dir)
@@ -146,10 +164,17 @@ func runDownload(m downloadModel, deliver deliveries, cmd *cobra.Command) error 
 	// decides the exit status.
 	var deliveryErr error
 	if deliver.kindle {
-		to, err := sendDownloadedFileToKindle(path, !jsonOut)
-		result.Kindle = &kindleResult{Sent: err == nil, To: to}
+		err := planErr
+		if plan.chooseFrom != nil {
+			// The picker owns confirmation, cancellation and the result page.
+			err = runStandaloneModel(standaloneKindlePicker(*plan.chooseFrom, path), false)
+		} else {
+			if err == nil {
+				err = plan.sendCLI(path, !jsonOut)
+			}
+			result.Kindle = plan.result(err)
+		}
 		if err != nil {
-			result.Kindle.Error = err.Error()
 			deliveryErr = &deliveryError{target: targetKindle, path: path, err: err}
 		}
 	}
@@ -321,7 +346,7 @@ type downloadModel struct {
 	completeOffset       int
 	completeAction       int
 	sendToKindle         bool
-	autoKindle           bool // explicit list shortcut; skip directory and send dialogs
+	autoKindle           bool // explicit list shortcut; skip directory selection and single-device confirmation
 	sendToWeRead         bool
 	fixMetadata          bool
 	noEmbed              bool          // --no-embed: leave the file's ISBN alone

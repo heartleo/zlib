@@ -162,7 +162,7 @@ Add flags after `mcp`, for example `"args": ["mcp", "--read-only"]`:
 | `--read-only` | Expose only read tools: no download, history deletion, Kindle or WeRead delivery, or metadata editing |
 | `--disable-download` | Hide `download_book` |
 | `--disable-history-delete` | Hide `delete_download_history` |
-| `--disable-kindle` | Hide `send_to_kindle` and block delivery after a download |
+| `--disable-kindle` | Hide device lookup and `send_to_kindle` and block delivery after a download |
 | `--disable-weread` | Hide `get_weread_profile` and `import_to_weread`, and block WeRead import after a download |
 | `--disable-metadata-edit` | Hide `edit_metadata`; the agent can still read and look up metadata |
 | `--allowed-dir <dir>` | Keep downloads, Kindle attachments, WeRead imports and every metadata tool inside one folder |
@@ -254,11 +254,21 @@ existing book.
 | `check_domains` | Read | Probe known mirrors to find reachable domains |
 | `download_book` | Write | Download a book or article by `id:hash` with progress notifications. For books, pass `no_embed` to skip writing the ISBN and EPUB record ID ([details](usage.md#download-a-result)). |
 | `delete_download_history` | Write | Remove a remote history entry by ID or `id:hash`. Returns `success` and `id`. Local files stay in place. |
-| `send_to_kindle` | Write | Send a local ebook file to Kindle via SMTP |
+| `list_kindle_devices` | Read | List device IDs, names and default selections without addresses or SMTP settings |
+| `send_to_kindle` | Write | Send a local ebook file to selected or default Kindle devices via SMTP |
 | `import_to_weread` | Write | Import a local EPUB, PDF, MOBI, AZW3 or TXT file into WeRead ([guide](weread.md)) |
 | `read_metadata` | Read | Read a local ebook's metadata offline, what a lookup would search for, and the name `rename` would give it |
 | `lookup_metadata` | Read | Look a book up in online catalogues by file or by title, authors and ISBN; ranked matches, each with the fields it would change |
 | `edit_metadata` | Write | Write fields into a local ebook, optionally rename it, with `dry_run` to preview ([details](#fix-a-books-metadata)) |
+
+## Choose Kindle devices
+
+Read `list_kindle_devices` and pass the selected IDs as `device_ids` to
+`send_to_kindle` or `kindle_device_ids` alongside `send_to_kindle: true` to
+`download_book`. Omit the array for defaults. Empty, duplicate and unknown
+IDs are rejected. Use the [CLI](kindle.md#manage-devices) to edit devices.
+A partial send returns a tool error with structured `accepted` and `rejected`
+names. Never automatically retry the whole selection.
 
 ## Fix a book's metadata
 

@@ -56,6 +56,8 @@ type shellModel struct {
 	// delivery returns to.
 	deliveryReturn  *downloadModel
 	kindlePath      string
+	kindleConfig    zlib.KindleConfig // Snapshot for the settings form or one confirmed send.
+	kindleSetupErr  error
 	wereadPath      string // file waiting for WeRead import, kept across login
 	loginForm       *inlineForm
 	loginCancel     context.CancelFunc
@@ -460,6 +462,9 @@ func (m shellModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok {
+		if m.kind == "kindle-config" && k.String() == "ctrl+d" {
+			return m, m.manageKindleDevices()
+		}
 		// While signing in only cancel is meaningful: other keys used to open
 		// an invisible command palette behind the spinner.
 		if m.kind == "login-wait" {
@@ -1035,7 +1040,7 @@ func (m *shellModel) completed() tea.Cmd {
 				m.page = page
 				return nil
 			}
-			return m.sendKindle(m.kindlePath)
+			return m.startKindleSend()
 		}
 	case sendFileModel:
 		if page.accepted {
@@ -1045,6 +1050,9 @@ func (m *shellModel) completed() tea.Cmd {
 			case "meta-file":
 				return m.openMetaFile(page.path)
 			}
+			if page.confirmAfterSelection {
+				return m.confirmKindle(page.path)
+			}
 			return m.sendKindle(page.path)
 		}
 	case metaPageModel:
@@ -1053,18 +1061,16 @@ func (m *shellModel) completed() tea.Cmd {
 		return m.wereadLoginDone(page)
 	case wereadImportModel:
 		return m.wereadImportDone(page)
-	case kindleSendModel:
-		if page.err != nil {
-			m.commandErr = page.err
-			return m.open("kindle-error", page.failurePage())
-		} else if m.deliveryReturn != nil {
-			m.deliveryReturn.completeOffset = 0
-			return m.returnToDownloadCompletion(noticeSuccess, page.successMessage())
-		} else {
-			path, _ := filepath.Abs(page.filePath)
-			m.openInfo(page.successMessage(), "File\n"+bookCell(path)+"\n\nTo\n"+bookCell(page.cfg.To))
+	case kindleRecipientPicker:
+		if page.accepted {
+			m.kindleConfig = page.cfg
+			return m.openKindleConfirmation()
 		}
-		return nil
+		if m.deliveryReturn != nil {
+			return m.returnToDownloadCompletion(noticeInfo, "")
+		}
+	case kindleSendModel:
+		return m.kindleDone(page)
 	case shellConfirm:
 		if page.confirmed {
 			switch m.kind {
@@ -1082,7 +1088,7 @@ func (m *shellModel) completed() tea.Cmd {
 				m.status = ""
 				return m.dispatch("/login")
 			case "kindle-confirm":
-				return m.sendKindle(m.kindlePath)
+				return m.startKindleSend()
 			case "weread-confirm":
 				return m.importWeRead(m.wereadPath)
 			case "weread-logout":

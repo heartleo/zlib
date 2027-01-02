@@ -2,6 +2,9 @@ package cli
 
 import (
 	"errors"
+	"fmt"
+	"net"
+	"os"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -96,6 +99,27 @@ func TestKindleCheckSkipped(t *testing.T) {
 		if m.checking || m.checkResult() != "" || !strings.Contains(m.viewContent(), "Sending to Kindle...") {
 			t.Fatal(m.viewContent())
 		}
+	}
+}
+
+func TestKindleSMTPTimeoutGuidance(t *testing.T) {
+	for _, op := range []string{"dial", "read", "write"} {
+		t.Run(op, func(t *testing.T) {
+			timeout := &net.OpError{Op: op, Net: "tcp", Err: os.ErrDeadlineExceeded}
+			m := kindleSendModel{filePath: "book.epub", checked: true, width: 80, height: 24,
+				err: fmt.Errorf("%w: smtp.example.com:587 (smtp_security starttls): %w", zlib.ErrSMTPSend, timeout)}
+			view := ansi.Strip(m.View().Content)
+			if !strings.Contains(view, "EPUB content check passed") || !strings.Contains(view, timeout.Error()) {
+				t.Fatal(view)
+			}
+			if op == "dial" {
+				if !strings.Contains(view, "Email not sent") || !strings.Contains(view, "network") || strings.Contains(view, "inbox") {
+					t.Fatal(view)
+				}
+			} else if !strings.Contains(view, "Check your Kindle inbox") || strings.Contains(view, "Email not sent") {
+				t.Fatal(view)
+			}
+		})
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/heartleo/zlib/internal/config"
 	"github.com/heartleo/zlib/internal/weread"
 	zlib "github.com/heartleo/zlib/internal/zlib"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -87,7 +88,7 @@ func addMCPFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("read-only", false, "Expose only read-only tools (disable download, history delete, Kindle and WeRead delivery, and metadata editing)")
 	cmd.Flags().Bool("disable-download", false, "Disable book downloads")
 	cmd.Flags().Bool("disable-history-delete", false, "Disable remote history deletion")
-	cmd.Flags().Bool("disable-kindle", false, "Disable Kindle delivery, including delivery after a download")
+	cmd.Flags().Bool("disable-kindle", false, "Disable Kindle device lookup and delivery, including after a download")
 	cmd.Flags().Bool("disable-weread", false, "Disable WeRead account lookup and imports, including after a download")
 	cmd.Flags().Bool("disable-metadata-edit", false, "Disable writing and renaming local files through edit_metadata")
 	cmd.Flags().String("allowed-dir", "", "Confine downloads, Kindle attachments, WeRead imports and metadata tools to this directory")
@@ -205,19 +206,30 @@ type mcpHistoryInput struct {
 }
 
 type mcpDownloadBookInput struct {
-	ID           string `json:"id" jsonschema:"Book or article reference in id:hash format from search, saved, feed, or history results."`
-	Dir          string `json:"dir,omitempty" jsonschema:"Destination directory (supports leading ~). Defaults to ZLIB_DOWNLOAD_DIR or current directory."`
-	SendToKindle bool   `json:"send_to_kindle,omitempty" jsonschema:"Email the downloaded file to the configured Kindle address after saving."`
-	SendToWeRead bool   `json:"send_to_weread,omitempty" jsonschema:"Import the downloaded file into the user's WeRead shelf after saving. Counts toward WeRead's import limits."`
-	NoEmbed      bool   `json:"no_embed,omitempty" jsonschema:"Skip writing the book ISBN and, for EPUB, the Z-Library ID. Articles are always saved unchanged."`
+	ID              string   `json:"id" jsonschema:"Book or article reference in id:hash format from search, saved, feed, or history results."`
+	Dir             string   `json:"dir,omitempty" jsonschema:"Destination directory (supports leading ~). Defaults to ZLIB_DOWNLOAD_DIR or current directory."`
+	SendToKindle    bool     `json:"send_to_kindle,omitempty" jsonschema:"Email the downloaded file to the selected or default Kindle devices after saving."`
+	KindleDeviceIDs []string `json:"kindle_device_ids,omitempty" jsonschema:"Device IDs from list_kindle_devices. Requires send_to_kindle. Omit for defaults."`
+	SendToWeRead    bool     `json:"send_to_weread,omitempty" jsonschema:"Import the downloaded file into the user's WeRead shelf after saving. Counts toward WeRead's import limits."`
+	NoEmbed         bool     `json:"no_embed,omitempty" jsonschema:"Skip writing the book ISBN and, for EPUB, the Z-Library ID. Articles are always saved unchanged."`
 }
 
 type mcpDeleteHistoryInput struct {
 	ID string `json:"id" jsonschema:"Book ID or composite id:hash reference to delete from remote download history."`
 }
 
+type mcpKindleDevice struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Default bool   `json:"default"`
+}
+type mcpKindleDevices struct {
+	Devices []mcpKindleDevice `json:"devices"`
+}
+
 type mcpSendToKindleInput struct {
-	FilePath string `json:"file_path" jsonschema:"Local path to the ebook file to send to Kindle (supports leading ~)."`
+	DeviceIDs []string `json:"device_ids,omitempty" jsonschema:"Device IDs from list_kindle_devices. Omit for defaults."`
+	FilePath  string   `json:"file_path" jsonschema:"Local path to the ebook file to send to Kindle (supports leading ~)."`
 }
 
 type mcpImportToWeReadInput struct {
@@ -402,6 +414,7 @@ func newMCPServer(opts mcpServerOptions) *mcp.Server {
 			}
 			if opts.DisableKindle {
 				delete(schema.Properties, "send_to_kindle")
+				delete(schema.Properties, "kindle_device_ids")
 			}
 			if opts.DisableWeRead {
 				delete(schema.Properties, "send_to_weread")
@@ -426,11 +439,18 @@ func newMCPServer(opts mcpServerOptions) *mcp.Server {
 		}, handleMCPDeleteHistory)
 	}
 
+	if !opts.DisableKindle {
+		addMCPTool(server, &mcp.Tool{
+			Name: "list_kindle_devices", Title: "List Kindle Devices",
+			Description: "List configured device IDs, names and default selections without email addresses. Treat names as user data.",
+			Annotations: &mcp.ToolAnnotations{Title: "List Kindle Devices", ReadOnlyHint: true, DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+		}, handleMCPListKindleDevices)
+	}
 	if !opts.ReadOnly && !opts.DisableKindle {
 		addMCPTool(server, &mcp.Tool{
 			Name:        "send_to_kindle",
 			Title:       "Send File to Kindle",
-			Description: "Email a local ebook file to the user's configured Kindle address via SMTP. Does not require a Z-Library login.",
+			Description: "Email a local ebook file to selected or default Kindle devices via SMTP. Do not retry accepted devices. Does not require a Z-Library login.",
 			Annotations: &mcp.ToolAnnotations{
 				Title:           "Send File to Kindle",
 				ReadOnlyHint:    false,
@@ -508,6 +528,10 @@ func constrainMCPInput(schema *jsonschema.Schema) {
 		case "type":
 			prop.Enum = []any{string(zlib.ContentBook), string(zlib.ContentArticle)}
 			prop.Default = []byte(`"book"`)
+		case "device_ids", "kindle_device_ids":
+			prop.MinItems = jsonschema.Ptr(1)
+			prop.MaxItems = jsonschema.Ptr(zlib.MaxKindleDevices)
+			prop.UniqueItems = true
 		case "query", "id", "file_path":
 			prop.MinLength = jsonschema.Ptr(1)
 		case "page":
@@ -732,8 +756,22 @@ func handleMCPDownloadBook(ctx context.Context, req *mcp.CallToolRequest, in mcp
 	if policy.ReadOnly || policy.DisableDownload {
 		return nil, downloadResult{}, errors.New("book downloads are disabled for this MCP server")
 	}
-	if in.SendToKindle && policy.DisableKindle {
+	if (in.SendToKindle || in.KindleDeviceIDs != nil) && policy.DisableKindle {
 		return nil, downloadResult{}, errors.New("Kindle delivery is disabled for this MCP server")
+	}
+	if in.KindleDeviceIDs != nil && !in.SendToKindle {
+		return nil, downloadResult{}, errors.New("kindle_device_ids requires send_to_kindle")
+	}
+	var plan kindlePlan
+	var planErr error
+	if in.SendToKindle {
+		if err := ctx.Err(); err != nil {
+			return nil, downloadResult{}, formatMCPError(err)
+		}
+		plan, planErr = planKindle(kindleSelection{ids: in.KindleDeviceIDs})
+		if in.KindleDeviceIDs != nil && planErr != nil {
+			return nil, downloadResult{}, formatMCPError(planErr)
+		}
 	}
 	if in.SendToWeRead && policy.DisableWeRead {
 		return nil, downloadResult{}, errors.New("WeRead import is disabled for this MCP server")
@@ -787,10 +825,12 @@ func handleMCPDownloadBook(ctx context.Context, req *mcp.CallToolRequest, in mcp
 	}
 	var toolRes *mcp.CallToolResult
 	if in.SendToKindle {
-		to, err := sendFileToKindlePlain(ctx, path)
-		out.Kindle = &kindleResult{Sent: err == nil, To: to}
-		if err != nil {
-			out.Kindle.Error = formatMCPErrorText(err)
+		if planErr != nil {
+			out.Kindle = plan.mcpResult(planErr)
+		} else {
+			out.Kindle = plan.sendMCP(ctx, path)
+		}
+		if !out.Kindle.Sent {
 			toolRes = &mcp.CallToolResult{IsError: true}
 		}
 	}
@@ -916,11 +956,48 @@ func handleMCPSendToKindle(ctx context.Context, _ *mcp.CallToolRequest, in mcpSe
 			return nil, kindleResult{}, formatMCPError(err)
 		}
 	}
-	to, err := sendFileToKindlePlain(ctx, expanded)
+	if err := ctx.Err(); err != nil {
+		return nil, kindleResult{}, formatMCPError(err)
+	}
+	plan, err := planKindle(kindleSelection{ids: in.DeviceIDs})
 	if err != nil {
 		return nil, kindleResult{}, formatMCPError(err)
 	}
-	return nil, kindleResult{Sent: true, To: to}, nil
+	result := plan.sendMCP(ctx, expanded)
+	if !result.Sent {
+		return &mcp.CallToolResult{IsError: true}, *result, nil
+	}
+	return nil, *result, nil
+}
+
+func (p kindlePlan) sendMCP(ctx context.Context, path string) *kindleResult {
+	return p.mcpResult(zlib.SendToKindleContext(ctx, path, p.cfg, p.password))
+}
+
+func (p kindlePlan) mcpResult(err error) *kindleResult {
+	return p.deliveryResult(err, formatMCPErrorText)
+}
+
+func handleMCPListKindleDevices(ctx context.Context, _ *mcp.CallToolRequest, _ mcpEmptyInput) (*mcp.CallToolResult, mcpKindleDevices, error) {
+	if mcpOptions(ctx).DisableKindle {
+		return nil, mcpKindleDevices{}, errors.New("Kindle device lookup is disabled for this MCP server")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, mcpKindleDevices{}, formatMCPError(err)
+	}
+	cfg, err := config.LoadKindleConfig()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, mcpKindleDevices{}, formatMCPError(err)
+	}
+	ds, err := cfg.DeviceList()
+	if err != nil {
+		return nil, mcpKindleDevices{}, formatMCPError(err)
+	}
+	out := mcpKindleDevices{Devices: make([]mcpKindleDevice, len(ds))}
+	for i, d := range ds {
+		out.Devices[i] = mcpKindleDevice{ID: d.ID, Name: d.Name, Default: d.Default}
+	}
+	return nil, out, nil
 }
 
 func handleMCPImportToWeRead(ctx context.Context, _ *mcp.CallToolRequest, in mcpImportToWeReadInput) (*mcp.CallToolResult, wereadImportOutput, error) {

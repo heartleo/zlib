@@ -52,6 +52,11 @@ import {
   SettingsActions,
 } from "../components/MetadataSettings";
 import { SearchSettings } from "../components/SearchSettings";
+import {
+  KindleDevices,
+  devicesForEditing,
+  deviceError,
+} from "../components/KindleDevices";
 
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button } from "../components/ui/button";
@@ -619,7 +624,22 @@ function EnvironmentKindle({ s }: { s: Settings }) {
   const k = s.options.Kindle;
   const security = s.kindleEnv?.security;
   const fields = [
-    [t("Kindle email", "Kindle 邮箱"), k.to.trim(), "ZLIB_KINDLE_TO"],
+    ...(k.devices?.length
+      ? k.devices.map((d) => [
+          d.name + (d.default ? t(" (default)", "（默认）") : ""),
+          d.email,
+          "device-" + d.id,
+        ])
+      : [
+          [
+            t("Kindle email", "Kindle 邮箱"),
+            k.to.trim(),
+            t(
+              "ZLIB_KINDLE_TO or ZLIB_KINDLE_DEVICES",
+              "ZLIB_KINDLE_TO 或 ZLIB_KINDLE_DEVICES",
+            ),
+          ],
+        ]),
     [t("Sender", "发件邮箱"), k.from.trim(), "ZLIB_KINDLE_FROM"],
     [t("SMTP host", "SMTP 服务器"), k.smtp_host.trim(), "ZLIB_SMTP_HOST"],
     [
@@ -701,8 +721,8 @@ function settingsHint(tab: string, t: ReturnType<typeof useT>) {
       );
     case "kindle":
       return t(
-        "Enter both email addresses, the SMTP host and port.",
-        "请填写收件邮箱、发件邮箱、SMTP 服务器和端口。",
+        "Check your Kindle devices, sender address, SMTP host and port.",
+        "请检查 Kindle 设备、发件邮箱、SMTP 服务器和端口。",
       );
     case "opds":
       return t(
@@ -856,6 +876,9 @@ function Editor({ tab, s }: { tab: string; s: Settings }) {
     set({ ...o, ...v });
   };
   const k = o.Kindle;
+  const devices = tab === "kindle" ? devicesForEditing(k) : [];
+  const devicesError =
+    tab === "kindle" ? deviceError(devices, s.maxKindleDevices, t) : "";
   const kindle = (v: Partial<Options["Kindle"]>) =>
     change({ Kindle: { ...k, ...v } });
 
@@ -937,7 +960,7 @@ function Editor({ tab, s }: { tab: string; s: Settings }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (yearError || needsProxy || writing) return;
+    if (yearError || devicesError || needsProxy || writing) return;
     ui.setState({ writingPreferences: true });
     setError("");
     wait(true);
@@ -946,7 +969,17 @@ function Editor({ tab, s }: { tab: string; s: Settings }) {
       if (proxyChanged && proxySource === "environment")
         fields.UseProxyEnv = true;
       if (proxyChanged && proxySource === "system") fields.Proxy = "";
-      await api("settings", { Options: o, ...fields }, "PUT");
+      const options =
+        tab === "kindle" && k.devices?.length
+          ? {
+              ...o,
+              Kindle: {
+                ...k,
+                devices: devices.map((d) => ({ ...d, name: d.name.trim() })),
+              },
+            }
+          : o;
+      await api("settings", { Options: options, ...fields }, "PUT");
       if (proxyChanged || secrets.Proxy !== undefined)
         client.removeQueries({ queryKey: ["doctor"] });
       await refresh();
@@ -1136,17 +1169,15 @@ function Editor({ tab, s }: { tab: string; s: Settings }) {
               "发送前，请先在亚马逊的个人文档设置中将发件邮箱加入认可列表。",
             )}
           </p>
-          <label>
-            {t("Kindle email", "Kindle 邮箱")}
-            <input
-              name="to"
-              autoComplete="section-kindle email"
-              type="email"
-              spellCheck={false}
-              value={k.to}
-              onChange={(e) => kindle({ to: e.target.value })}
-            />
-          </label>
+          <KindleDevices
+            devices={devices}
+            limit={s.maxKindleDevices}
+            configured={devicesForEditing(s.options.Kindle).length > 0}
+            onChange={(devices) =>
+              kindle({ to: "", devices: devices.length ? devices : undefined })
+            }
+          />
+          {devicesError && <p role="alert">{devicesError}</p>}
           <label>
             {t("Sender", "发件邮箱")}
             <input
@@ -1344,7 +1375,7 @@ function Editor({ tab, s }: { tab: string; s: Settings }) {
       <SettingsActions
         saving={busy}
         dirty={dirty}
-        invalid={!!yearError || needsProxy || writing}
+        invalid={!!yearError || !!devicesError || needsProxy || writing}
       />
     </form>
   );

@@ -58,16 +58,24 @@ func (a *webApp) load() error {
 		k = zlib.KindleConfig{}
 	}
 	a.kindleEnv = loadWebKindleEnv(k)
-	if a.kindleEnv == nil {
-		p.Kindle = k
-	}
+
 	a.proxyEnv, err = validateNonPathSetting(zlib.EnvProxy, os.Getenv(zlib.EnvProxy))
 	if err != nil {
 		return errors.New("invalid " + zlib.EnvProxy + " URL")
 	}
 	p.WeReadProxy = os.Getenv(wereadProxyEnv)
-	if err := config.ReadWeb("preferences", &p); err != nil {
+	// Never merge a saved Web recipient with devices from the CLI file.
+	stored := struct {
+		*webPreferences
+		Kindle *zlib.KindleConfig
+	}{webPreferences: &p}
+	if err := config.ReadWeb("preferences", &stored); err != nil {
 		return err
+	}
+	if stored.Kindle != nil {
+		p.Kindle = *stored.Kindle
+	} else if a.kindleEnv == nil {
+		p.Kindle = k
 	}
 	// Earlier builds copied the environment password into saved preferences.
 	// Drop that copy on the next write, keeping independent manual settings.
@@ -101,6 +109,7 @@ func (a *webApp) snapshotWithProxySource() (webPreferences, string) {
 	if env := a.kindleEnv; env != nil {
 		p.Kindle, p.SMTP = env.config, env.password
 	}
+	p.Kindle = p.Kindle.Clone()
 	// Keep deployment credentials out of saved preferences. Earlier builds
 	// wrote an empty Proxy even when the user never chose a proxy.
 	if p.Proxy != "" {
@@ -127,7 +136,8 @@ func (a *webApp) settings(w http.ResponseWriter, r *http.Request) {
 		"options": p.webOptions, "version": zlib.Version,
 		"signedIn": len(s.Cookies) > 0, "weRead": wr.Valid(),
 		"domain": firstNonEmpty(p.Domain, s.Domain), "domains": zlib.KnownDomains(), "root": a.root,
-		"deliveryFormats": deliveryFormats,
+		"deliveryFormats":  deliveryFormats,
+		"maxKindleDevices": zlib.MaxKindleDevices,
 		"configured": map[string]bool{
 			"Proxy": p.Proxy != "", "WeReadProxy": p.WeReadProxy != "",
 			"SMTP": p.SMTP != "", "Reader": p.Reader.Hash != "",
@@ -186,7 +196,7 @@ func (p *webPreferences) validate() bool {
 	if p.OPDS && (strings.TrimSpace(p.User) == "" || strings.ContainsAny(p.User, ":\r\n") || p.Reader.Hash == "") {
 		return false
 	}
-	if p.Kindle != (zlib.KindleConfig{}) && p.Kindle.Validate() != nil {
+	if !p.Kindle.IsZero() && p.Kindle.Validate() != nil {
 		return false
 	}
 	return true
@@ -205,7 +215,7 @@ func (a *webApp) save(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	p := a.prefs
 	if env := a.kindleEnv; env != nil {
-		if in.SMTP != nil || (in.Options.Kindle != env.config && in.Options.Kindle != (zlib.KindleConfig{})) {
+		if in.SMTP != nil || (!in.Options.Kindle.Equal(env.config) && !in.Options.Kindle.IsZero()) {
 			server.Fail(w, 400, "kindle_managed")
 			return
 		}

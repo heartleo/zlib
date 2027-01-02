@@ -54,6 +54,10 @@ type deliveryError struct {
 }
 
 func (e *deliveryError) Error() string {
+	var outcome *zlib.KindleRecipientError
+	if errors.As(e.err, &outcome) && len(outcome.Accepted) > 0 {
+		return fmt.Sprintf("book saved to %s, Kindle delivery partially accepted: %v. Retry only rejected devices", e.path, outcome)
+	}
 	return fmt.Sprintf("book saved to %s, but Send to %s failed: %v", e.path, e.target, e.err)
 }
 
